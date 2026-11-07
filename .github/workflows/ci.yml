@@ -50,8 +50,8 @@ jobs:
         env:
           POSTGRES_PASSWORD: ci-synthetic-only
           POSTGRES_DB: pdkp_ci_control
-        ports: ['5432:5432']
-        options: --health-cmd 'pg_isready -U postgres' --health-interval 5s --health-timeout 5s --health-retries 20
+        ports: ['127.0.0.1:5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:

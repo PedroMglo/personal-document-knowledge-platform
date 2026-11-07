@@ -6,10 +6,12 @@ da imagem testada é promovido por hash; produção não reconstrói essa imagem
 
 ## Estado real
 
-Preparados workflows e ferramentas de promoção. O smoke dev local passou com
-PostgreSQL e REST/MCP reais, sem documentos ou modelos. A execução remota dos
-workflows e a primeira promoção versionada ainda dependem do primeiro push e
-dos respetivos resultados; não são declaradas aprovadas por existir YAML.
+Workflows e ferramentas de promoção publicados em repositório privado. O primeiro
+CI remoto passou lint, unitários e documentação em Python3.11 e3.14. O job de
+imagem detetou um erro no parsing das aspas do healthcheck PostgreSQL pelo runner;
+a correção usa `pg_isready` sem argumentos e publica a porta só em loopback.
+O novo build/dev remoto e a primeira promoção versionada ainda precisam de passar.
+O smoke dev local com PostgreSQL e REST/MCP reais já passou, sem documentos/modelos.
 
 O gate [release-gates.json](../validation/release-gates.json) bloqueia uma release
 estável e a promoção de produção enquanto o ensaio integral longo não passar.
@@ -101,9 +103,10 @@ Recuperação após interrupção deve começar pela leitura desse journal.
 ## Proteções do repositório
 
 CODEOWNERS e templates acompanham os fontes. Hooks locais verificam a allowlist
-e assinaturas permanecem ativas. Proteções de branch/tag e disponibilidade de
-revisores de environments dependem do plano GitHub e devem ser verificadas no
-repositório real. Não se considera uma proteção aplicada só por a documentar.
+e assinaturas permanecem ativas. O commit inicial tem assinatura SSH verificada
+localmente e pelo GitHub. A tentativa de proteger `main` foi recusada com HTTP403:
+o plano atual exige GitHub Pro ou repositório público. O repositório mantém-se
+privado; proteção de branch/tag e revisores obrigatórios não são anunciados ativos.
 
 Por isso a promoção mantém gates próprios de assinatura, digest, aceitação e
 aprovação do plano local. Os princípios e limitações seguem a documentação
