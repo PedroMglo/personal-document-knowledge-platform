@@ -1,0 +1,17 @@
+{
+  "kind": "targeted-consumer-unit-checks",
+  "status": "PASS",
+  "pytest_exit_code": 0,
+  "pytest_summary": "............                                                             [100%]\n12 passed in 0.15s",
+  "pif_sdk": "0.3.3",
+  "http_transport": "MockTransport",
+  "real_pif_0_6_execution": "NOT_RUN",
+  "sql_or_inference_executed": false,
+  "deployed": false,
+  "sources_sha256": {
+    "src/knowledge/pif_sync.py": "d4cc14c1bed1e5514093ec73946e66d4dd1613aec733a27e97042dc9ca3130f7",
+    "src/knowledge/pif_templates.py": "e08c407891207e204d254f94ca4d64ef9d9acbe87907f7aad9ea78c4bdc8e0c8",
+    "src/knowledge/paperless.py": "f8433cdc1fcde90c1b8cb4a5640a16748fdf6ef0eb454dfda8d4c86869e40a28",
+    "tests/test_pif_onboarding.py": "852e0e4ef6cf268e787049db293be5dde0719bede37c199318db1aaea87c80fc"
+  }
+}

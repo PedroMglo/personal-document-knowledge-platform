@@ -1,0 +1,467 @@
+{
+  "kind": "sanitized-production-deployment-and-validation",
+  "observed_utc": "2026-11-05T02:06:25.299705+00:00",
+  "overall": "OPERATIONAL_PRODUCTION_WITH_PARTIAL_E2E_ACCEPTANCE",
+  "authorization": "Owner explicitly authorized P1/P2/P3 through production; project commits/push remain suspended",
+  "knowledge_image": "sha256:1fcadf42ed3b1ad528d39157209f4ea494dbaec5fd98f3d58e27d0027887a596",
+  "sdk_version": "0.3.4",
+  "sdk_sha256": "56ce4af7894726dc3c7279b6488a857b84946944a2452e15826bdba8c6ee5f1f",
+  "runtime_image": "sha256:f48e5772404504678cfc21441ac42400cfa4a018f8afc1e4fe5eead233b60e7b",
+  "runtime_acceptance": {
+    "status": "PASS",
+    "real_document_content_used": false,
+    "cloud_fallback": false,
+    "llm": {
+      "model": "qwen3:8b",
+      "gpu_vram_bytes": 6559502464,
+      "input_tokens": 39,
+      "output_tokens": 10,
+      "json_valid": true
+    },
+    "embedding": {
+      "model": "qwen3-embedding:0.6b",
+      "gpu_vram_bytes": 1496576832,
+      "vectors": 2,
+      "dimensions": 1024
+    },
+    "elapsed_seconds": 46.5751378519999
+  },
+  "api_mcp": {
+    "status": "PASS",
+    "tools": 9,
+    "authenticated": true,
+    "cross_domain_denied": true,
+    "credentials_and_https_preserved": true
+  },
+  "pif_central": {
+    "P1": "PROMOTED_REPORTED_BY_OWNER_AND_HTTPS_READINESS_OBSERVED",
+    "core_sha256": "510fb415b0eb67f0fdc6c1a6fcc1f2b4fcf4411aef72a8033f34e5ca5fa61946",
+    "podman_image_sha256": "a0ebf320b5fd385b5b8842fe3280806a6c8b7442dc064314b9ed5114aee5d888",
+    "P2_integrated_pilot": "PASS_SYNTHETIC_TWO_DOMAINS",
+    "P3_reconciler": "RUNNING_SUCCEEDED_EMPTY_OPT_IN_SOURCES",
+    "consumer_transport": "official SDK.audit() run snapshot, no logs-window fallback",
+    "role_credentials": {
+      "adoption": "PASS",
+      "roles": 4,
+      "mounted_readonly": true,
+      "token_values_copied": false,
+      "control_credentials_in_consumer": false,
+      "production_dispatches": {
+        "home": "f41865b76c364c4094a19e6ddb5d31cf",
+        "personal": "b716cbbf9c1c4836b06e1791f4c51f9a"
+      }
+    },
+    "automatic_credential_rotation": {
+      "status": "ACTIVE",
+      "timer_active": true,
+      "timer_enabled": true,
+      "service_exit": "0",
+      "service_result": "success",
+      "host_review_commit": "c03ed15afcaa7a5f8875a9724e56609559f761e1",
+      "enrollment_changed_values": false,
+      "api_worker_pid_unchanged": true,
+      "policy": {
+        "ttl_days": 7,
+        "renew_before_hours": 48,
+        "grace_minutes": 15,
+        "tick_minutes": 5
+      }
+    },
+    "old_consumer_qa_050_api": "STOPPED_PRESERVED",
+    "personal_111_final_core_comparison": "NOT_RUN_NOT_DEPLOYED_TO_QA_CATALOG; historical Office comparison retained"
+  },
+  "pilot_preparation": {
+    "synthetic_sources": 2,
+    "sources_visible_per_account": 1,
+    "ocr_and_archive_verified": true,
+    "new_databases_on_existing_qa_server": 2,
+    "production_documents_changed": false
+  },
+  "backup": {
+    "daily_callback": "PASS",
+    "timer": "ENABLED_ACTIVE_NEXT_2026-11-05T03:19:14_WET",
+    "archive": "pdkp-20261104T093246830600Z.enc",
+    "sha256": "cca83a470a62421565dffdfcdd6bfd5248863f929540232666f2588801d2df9e",
+    "offsite_sha256_matches": true,
+    "official_pif_checkpoint_sha256": "41afb3d58b951059cf1a0f5f921c0600ff50ac7950157fa2840d4205676be906",
+    "isolated_sql_restore": {
+      "status": "PASS",
+      "databases": {
+        "paperless": {
+          "tables": 75,
+          "rows": 1471,
+          "row_and_sequence_hashes_match": true
+        },
+        "knowledge_control": {
+          "tables": 8,
+          "rows": 5,
+          "row_and_sequence_hashes_match": true
+        },
+        "home_knowledge": {
+          "tables": 30,
+          "rows": 10,
+          "row_and_sequence_hashes_match": true
+        },
+        "personal_knowledge": {
+          "tables": 11,
+          "rows": 9,
+          "row_and_sequence_hashes_match": true
+        }
+      },
+      "existing_qa_server_port": 55439,
+      "new_postgresql_server_created": false,
+      "native_restore_and_direct_pg_dump": true,
+      "all_dump_rows_and_sequences_match": true,
+      "pif_checkpoint_bytes_verified": true,
+      "restored_pif_jobs_executed": false,
+      "production_databases_or_originals_modified": false,
+      "paperless_web_restore_not_repeated": true
+    },
+    "native_pif_checkpoint_restore": "PASS_REPORTED_BY_PIF_OWNER_MATCHING_SHA256",
+    "independent_key_custody": "OWNER_CONFIRMED_PRODUCTION_KEEPASSXC; LEGACY_QA_UNCONFIRMED",
+    "configuration_complement": {
+      "status": "PASS",
+      "kind": "configuration-complement-only",
+      "archive": "pdkp-20261105T020041390845Z.enc",
+      "files": 45,
+      "sha256": "4b85aeb16446028acbec4b5f002be13ce34caec0bca49aed277f030ad6f8c1fc",
+      "sandisk_sha256_matches": true,
+      "full_database_backup_repeated": false,
+      "independent_key_custody": "OWNER_CONFIRMED_PRODUCTION",
+      "pif_bearer_values_included": false,
+      "ca_private_key_included": false,
+      "recovery_key_copied": false
+    },
+    "public_software_recovery": {
+      "status": "PASS",
+      "kind": "offline-public-software-recovery",
+      "archive": "pdkp-software-20261104T113802286727Z.tar",
+      "sha256": "a959913e6ac7d2c0a01b626ca9a5c8024b4055bf2a5f24313e2d4c0e066bc235",
+      "bytes": 10555832320,
+      "custom_images": 3,
+      "installed_models": 2,
+      "runtime_version": "0.24.0",
+      "offsite_sha256_matches": true,
+      "private_documents_or_credentials_included": false,
+      "models_downloaded_or_changed": false,
+      "inference_executed": false,
+      "pif_owner_payload_separate": true
+    },
+    "coordinated_callback_backup": {
+      "status": "PASS",
+      "protocol": "pif-coordinated-backup/1",
+      "owner": "knowledge_20261104T121806605691Z",
+      "callback_ref": "knowledge.daily@1",
+      "native_status": "SUCCEEDED",
+      "callback_status": "SUCCEEDED",
+      "phase": "RESUMED",
+      "pif_checkpoint_sha256": "8c7f365a0fc6dd5ebaae1253bd04635d1e9729a590be094875db8b7c927c15be",
+      "encrypted_sha256": "6cea81f91d81fb50c99ed96f85b0d64f52fdeb82c6befe244b25f4fad014b703",
+      "copied_sha256": "6cea81f91d81fb50c99ed96f85b0d64f52fdeb82c6befe244b25f4fad014b703",
+      "offsite_verified": true,
+      "recovery_complete": true,
+      "backup_timer": {
+        "ActiveState": "active",
+        "UnitFileState": "enabled",
+        "NextElapseUSecRealtime": "Thu 2026-11-05 03:19:14 WET"
+      },
+      "new_restore_databases": false,
+      "inference_executed": false,
+      "same_owner_after_pre_admission_refusal": true
+    },
+    "native_protocol": "pif-coordinated-backup/1",
+    "isolated_complete_checkpoint_copy": {
+      "checkpoint_sha256": "41afb3d58b951059cf1a0f5f921c0600ff50ac7950157fa2840d4205676be906",
+      "ciphertext_sha256": "daa522e8d3a2a333e51ccc40aba5294f121a41dcb37eb76d3361d444b43cf2e3",
+      "decryption_and_external_verified": true
+    }
+  },
+  "checks_this_continuation": {
+    "credential_and_audit_tests_passed": 12,
+    "backup_recovery_tests_passed": 4,
+    "full_historical_e2e_repeated": false,
+    "portal_token_redirect_protection_tests_passed": 1,
+    "lint": "PASS",
+    "documentation_links": "PASS_48_DOCUMENTS_181_LOCAL_LINKS",
+    "diagram_render_and_visual_review": "PASS",
+    "source_receipt_hashes_match": true
+  },
+  "consumer_source_sha256": {
+    "src/knowledge/paperless.py": "95294204d43a03caae291b0c7045e35d0aefa5642ee99d3c16e6e9231d4c2bf0",
+    "src/knowledge/pif_sync.py": "25370f697aad2fa0eb2c055a8999ff7b85b811d3fc7daaa111199156f22db5fb",
+    "src/knowledge/pif_delivery.py": "8717856e0918b566fd9d6c749854cce05d491374d86e558e158c79341457c7fa",
+    "src/knowledge/pif_templates.py": "e08c407891207e204d254f94ca4d64ef9d9acbe87907f7aad9ea78c4bdc8e0c8",
+    "src/knowledge/inference_runtime.py": "630ae005740a997a7e9b747920a2cae1ab29af145b6a88fee5122ae1ff634e67",
+    "src/knowledge/inference_relay.py": "f6022a2eda935566202a6ed7153568a77c76a36db22694c76c25f9c4b5dd3650",
+    "src/knowledge/operator.py": "b6898b77bbebaf3db54b1766cba1f07da271fcce6c2099c706bacabab5df0855",
+    "scripts/run_daily_backup.py": "21442c8746aacab8bf877f1dac960e9e61080c72e503abb907f344715f8f0a2c",
+    "scripts/daily_production_backup.py": "0dbc657c73848c46d0458cf57b24186efd76623f52877ef7c89ed5b14e7a76df",
+    "scripts/production_status.py": "2a3c1a554bcef90b19845f7605656dfbd3c01cd7127b868e9b6a459502399648",
+    "scripts/package_recovery_software.py": "ef15a191af316654413fb35c2f5dcd120d03a029fd64918534aa2f68262df82f",
+    "scripts/adopt_pif_role_directories.py": "f1a32e90d7be7b3d90117cf13ac32e66a451fcc21f384444e7a992c71e5af701",
+    "scripts/pif_backup_contract.py": "c94ff0580483c9d40383d0a22e169f67ee8e131990d5cfba8bfde7565468bb5e",
+    "scripts/backup_production_configuration.py": "1bfe3db808cad3204dff8eb5c6d16a9dac85c53f31fa8928d538c74901c79330",
+    "scripts/validate_final_real.py": "cb4815990f60ee40ede6356a8653d7292d735f371b2b1a606b9b0083365eeacc",
+    "scripts/verify_central_pilot_clients.py": "897adeca2ff32ebf03bc2d2ca86f8cd07fc115c9ef21a87e18f12a43815acfec"
+  },
+  "sysworkspace_signed_commits": [
+    "5fd839e",
+    "0045f99",
+    "fde99adf3ffcad053fc06edfa98bf537732149a8",
+    "c03ed15afcaa7a5f8875a9724e56609559f761e1"
+  ],
+  "private_documents_answers_or_credentials_included": false,
+  "central_pilot_baseline": {
+    "real_document_content_used": false,
+    "domains": {
+      "home": {
+        "status": "PASS",
+        "domain": "home",
+        "project": "knowledge.qa008.home.fecab8b5",
+        "run_id": "86fc37ea09774e11bdd7c91a6c5193e4",
+        "state": "succeeded",
+        "attempt": 1,
+        "sql": {
+          "sources": 1,
+          "chunks": 1,
+          "embeddings": 1,
+          "receipts": 18,
+          "dimensions": [
+            1024
+          ],
+          "typed_entities": {
+            "core.documented_rooms": 2,
+            "core.documented_materials": 2,
+            "core.documented_equipment": 1,
+            "core.documented_energy": 0,
+            "core.documented_maintenance": 0,
+            "core.documented_relations": 0,
+            "ingestion.ai_pending_entities": 0
+          },
+          "duplicate_chunks": 0,
+          "active_sources": 1
+        },
+        "audit_transport": "official-sdk-run-snapshot-v1",
+        "audit_events": 16,
+        "typed_entities": 5,
+        "idempotent": true,
+        "central_worker_only": true,
+        "elapsed_seconds": 57.029,
+        "inference_proof": [
+          {
+            "event": "embedding_completed",
+            "model_id": "qwen3-embedding:0.6b",
+            "model_revision": "sha256:ac6da0dfba84a81fdbfbaf330198c33cd77c4cdfc53e8bc50eb581914a15621d",
+            "release": "knowledge.home-embeddings@1.1.0",
+            "runtime_version": "0.24.0",
+            "metrics": {
+              "batches": 1.0,
+              "calls": 1.0,
+              "duration_seconds": 6.772595318994718,
+              "gpu_size_vram": 1496576832.0,
+              "gpu_verified": 1.0,
+              "input_tokens": 202.0,
+              "preload_calls": 1.0,
+              "provider_seconds": 0.141447934
+            }
+          },
+          {
+            "event": "inference_completed",
+            "model_id": "qwen3:8b",
+            "model_revision": "sha256:500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41",
+            "release": "knowledge.home-ai@1.1.0",
+            "runtime_version": "0.24.0",
+            "metrics": {
+              "calls": 1.0,
+              "duration_seconds": 27.151653555003577,
+              "eval_seconds": 19.178777841,
+              "gpu_size_vram": 6559502464.0,
+              "gpu_verified": 1.0,
+              "input_tokens": 902.0,
+              "load_seconds": 0.086537252,
+              "output_tokens": 675.0,
+              "preload_calls": 1.0,
+              "provider_seconds": 20.174048999,
+              "validated_outputs": 1.0
+            }
+          }
+        ]
+      },
+      "personal": {
+        "status": "PASS",
+        "domain": "personal",
+        "project": "knowledge.qa008.personal.fecab8b5",
+        "run_id": "b7de125719854c4e9c600d14eb3cb97e",
+        "state": "succeeded",
+        "attempt": 1,
+        "sql": {
+          "sources": 1,
+          "chunks": 1,
+          "embeddings": 1,
+          "receipts": 6,
+          "dimensions": [
+            1024
+          ],
+          "typed_entities": {
+            "ingestion.proposals": 1
+          },
+          "duplicate_chunks": 0,
+          "active_sources": 1
+        },
+        "audit_transport": "official-sdk-run-snapshot-v1",
+        "audit_events": 10,
+        "typed_entities": 1,
+        "idempotent": true,
+        "central_worker_only": true,
+        "elapsed_seconds": 46.835,
+        "inference_proof": [
+          {
+            "event": "embedding_completed",
+            "model_id": "qwen3-embedding:0.6b",
+            "model_revision": "sha256:ac6da0dfba84a81fdbfbaf330198c33cd77c4cdfc53e8bc50eb581914a15621d",
+            "release": "knowledge.document-embeddings@1.1.0",
+            "runtime_version": "0.24.0",
+            "metrics": {
+              "batches": 1.0,
+              "calls": 1.0,
+              "duration_seconds": 5.783564819997991,
+              "gpu_size_vram": 1496576832.0,
+              "gpu_verified": 1.0,
+              "input_tokens": 113.0,
+              "preload_calls": 1.0,
+              "provider_seconds": 0.192075161
+            }
+          },
+          {
+            "event": "inference_completed",
+            "model_id": "qwen3:8b",
+            "model_revision": "sha256:500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41",
+            "release": "knowledge.document-ai@1.1.0",
+            "runtime_version": "0.24.0",
+            "metrics": {
+              "calls": 1.0,
+              "duration_seconds": 22.574893016004353,
+              "eval_seconds": 14.408578447,
+              "gpu_size_vram": 6559502464.0,
+              "gpu_verified": 1.0,
+              "input_tokens": 576.0,
+              "load_seconds": 0.173403945,
+              "output_tokens": 525.0,
+              "preload_calls": 1.0,
+              "provider_seconds": 15.271950852,
+              "validated_outputs": 1.0
+            }
+          }
+        ]
+      }
+    },
+    "clients": {
+      "status": "PASS",
+      "image": "sha256:1fcadf42ed3b1ad528d39157209f4ea494dbaec5fd98f3d58e27d0027887a596",
+      "domains": {
+        "home": {
+          "search_modes": {
+            "lexical": 1,
+            "semantic": 1,
+            "hybrid": 1
+          },
+          "cross_domain_denied": true,
+          "typed_entities_retrieved": 5,
+          "live_source_acl_denied": true,
+          "rest_answer": "PASS",
+          "local_gpu": true,
+          "grounded_reference": true,
+          "mcp_tools": 9,
+          "mcp_queries": 3,
+          "mcp_cross_domain_denied": true
+        },
+        "personal": {
+          "search_modes": {
+            "lexical": 1,
+            "semantic": 1,
+            "hybrid": 1
+          },
+          "cross_domain_denied": true,
+          "typed_entities_retrieved": 1,
+          "rest_answer": "PASS",
+          "local_gpu": true,
+          "grounded_reference": true,
+          "mcp_tools": 9,
+          "mcp_queries": 3,
+          "mcp_cross_domain_denied": true
+        }
+      },
+      "anonymous_denied": true,
+      "production_sources_or_permissions_changed": false
+    },
+    "semantic_coverage": "PARTIAL; home five grounded proposed entities; generic one low-information fact; retrieval/RAG recovered the requested references",
+    "production_data_promoted_from_qa": false
+  },
+  "operational_status": {
+    "services": {
+      "paperless": {
+        "http_status": 200,
+        "ready": true
+      },
+      "knowledge_api": {
+        "http_status": 200,
+        "ready": true
+      },
+      "mcp_authentication_boundary": {
+        "http_status": 401,
+        "ready": true
+      },
+      "central_pif_readiness": {
+        "http_status": 200,
+        "ready": true
+      }
+    },
+    "inference_executed": false,
+    "local_models": {
+      "ready": true,
+      "runtime": "0.24.0",
+      "models_pinned": 2
+    },
+    "reconciler": "RUNNING",
+    "nvidia_available": true,
+    "backup": {
+      "daily": "PASS",
+      "restart_required": false,
+      "offsite_verified": true,
+      "hours_since_update": 2.17,
+      "external_mounted": true,
+      "independent_key_custody": "OWNER_CONFIRMED_PRODUCTION"
+    },
+    "backup_maintenance_contract": {
+      "ready": true
+    },
+    "pif_credentials": {
+      "ready": true,
+      "profiles": 4,
+      "minimum_remaining_hours": 167.1,
+      "authority": "PIF_OWNER_STABLE_ROLE_DIRECTORIES",
+      "renewal_required_within_24h": false
+    },
+    "backup_timer": {
+      "active": true,
+      "enabled": true
+    },
+    "pif_rotation_timer": {
+      "active": true,
+      "enabled": true
+    },
+    "status": "READY"
+  },
+  "remaining_validation": {
+    "semantic_extraction_coverage": "PARTIAL",
+    "real_document_on_final_core_06": "PREPARED_REAL_83_PAGE_QA_CLONE; WAITING_REPLACEMENT_OF_EXPIRED_QA_IDENTITIES",
+    "api_mcp_from_another_tailnet_device": "PORTAL_API_AUTH_PASS_OWNER_CONFIRMED; MCP_PEER_NOT_RUN_ADDITIONAL_CHECK",
+    "unauthorized_tailnet_peer_denial": "NOT_RUN",
+    "paperless_remote_login": "PASS_OWNER_CONFIRMED",
+    "legacy_qa_key_independent_custody": "NOT_CONFIRMED; not required by production backups",
+    "production_source_count": 0,
+    "source_acl_or_originals_modified_by_activation": false,
+    "remote_api_portal_authentication": "PASS_OWNER_CONFIRMED_2026-11-04"
+  },
+  "local_client_source_delta": "portal-token command is local .venv CLI only; API/MCP image unchanged"
+}

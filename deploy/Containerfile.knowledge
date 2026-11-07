@@ -1,0 +1,22 @@
+# Supply a reviewed Python base image pinned by digest. Runtime sources contain
+# no local/, credentials, models, Git metadata or document files.
+ARG PYTHON_IMAGE=python@sha256:fc74d22ffd0d5ac395a4b7bdda75a4539758862c49ebf3005647084631e63789
+FROM ${PYTHON_IMAGE}
+USER root
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/app/src \
+    HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 DO_NOT_TRACK=1
+COPY deploy/requirements.runtime.txt /app/deploy/requirements.runtime.txt
+COPY vendor/pif-sdk /app/vendor/pif-sdk
+RUN python -m venv /opt/knowledge-venv && \
+    /opt/knowledge-venv/bin/pip install --no-cache-dir --require-hashes -r /app/deploy/requirements.runtime.txt
+COPY src /app/src
+COPY db /app/db
+COPY web /app/web
+COPY contracts /app/contracts
+COPY scripts/add_room.py /app/scripts/add_room.py
+ENV PATH=/opt/knowledge-venv/bin:$PATH
+USER 1000:1000
+HEALTHCHECK NONE
+ENTRYPOINT ["python", "-m", "knowledge.cli"]
+CMD ["serve", "--port", "18081"]

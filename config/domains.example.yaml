@@ -1,0 +1,27 @@
+version: 1
+default: deny
+control_dsn_env: CONTROL_DATABASE_URL
+control_database: knowledge_control
+paperless_api_env: PAPERLESS_API_BASE
+sync_token_env: PAPERLESS_SYNC_TOKEN
+domains:
+  - id: home
+    database: home_knowledge
+    dsn_env: HOME_DATABASE_URL
+    migration_dsn_env: HOME_MIGRATION_URL
+    adapter: home
+    enabled: true
+    route_revision: 1
+    processing_profile: paperless-text-v1
+    sensitivity: technical
+    route:
+      require_all_tags: [KB/Casa]
+      deny_any_tags: [Sensivel/Restrito, Rever/Indexacao]
+      approved_owner_ids: [1] # Replace after reviewing actual human owner IDs.
+      approval_tag: Indexacao/Aprovada
+    embedding:
+      provider: model2vec
+      model: minishlab/potion-multilingual-128M
+      revision: 73908c3438cf03b6a01bcb9611d62b23d0726f08
+      dimension: 256
+      path_env: KNOWLEDGE_MODEL_PATH

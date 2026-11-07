@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.invalid/contracts/knowledge-source-v1.schema.json",
+  "title": "Document source reference for a knowledge domain (v1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["source_system", "paperless_document_id", "target_domain", "routing_revision", "source_state"],
+  "properties": {
+    "source_system": {"const": "paperless-ngx"},
+    "paperless_document_id": {"type": "integer", "minimum": 1},
+    "paperless_version_id": {"type": ["integer", "null"], "minimum": 1},
+    "target_domain": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+    "content_fingerprint": {"type": ["string", "null"], "description": "Version or source-content digest, never guessed"},
+    "routing_revision": {"type": "integer", "minimum": 1},
+    "source_state": {"enum": ["active", "excluded", "revoked", "trashed", "deleted"]},
+    "indexed_at": {"type": ["string", "null"], "format": "date-time"},
+    "metadata_modified_at": {"type": ["string", "null"], "format": "date-time"},
+    "sensitivity": {"enum": ["technical", "private", "restricted", "unknown"]}
+  }
+}

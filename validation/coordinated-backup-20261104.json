@@ -1,0 +1,29 @@
+{
+  "kind": "sanitized-coordinated-backup-acceptance",
+  "status": "PASS",
+  "protocol": "pif-coordinated-backup/1",
+  "owner": "knowledge_20261104T121806605691Z",
+  "callback_ref": "knowledge.daily@1",
+  "native_status": "SUCCEEDED",
+  "callback_status": "SUCCEEDED",
+  "phase": "RESUMED",
+  "pif_checkpoint_sha256": "8c7f365a0fc6dd5ebaae1253bd04635d1e9729a590be094875db8b7c927c15be",
+  "encrypted_sha256": "6cea81f91d81fb50c99ed96f85b0d64f52fdeb82c6befe244b25f4fad014b703",
+  "copied_sha256": "6cea81f91d81fb50c99ed96f85b0d64f52fdeb82c6befe244b25f4fad014b703",
+  "offsite_verified": true,
+  "recovery_complete": true,
+  "backup_timer": {
+    "ActiveState": "active",
+    "UnitFileState": "enabled",
+    "NextElapseUSecRealtime": "Thu 2026-11-05 03:19:14 WET"
+  },
+  "new_restore_databases": false,
+  "inference_executed": false,
+  "same_owner_after_pre_admission_refusal": true,
+  "native_helper_sha256": "6a12efc2437270ca48934856d150702ddb5c52384b19d5253e9ca382c6374e92",
+  "manifest_sha256": "f60167630ef6b50d7df8cbb3ee8c483f7bc3769722b09bfd35d7d29d61549c71",
+  "entrypoint_sha256": "295bb5e3d3218e96746aa2c15d3d4886357e3ea089c4ecca337ae67a3cc89918",
+  "directed_consumer_guard_tests": 7,
+  "native_owner_tests_reported": 13,
+  "private_content_or_credentials_included": false
+}

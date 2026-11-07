@@ -1,0 +1,18 @@
+[Unit]
+Description=Recover interrupted Personal Knowledge maintenance
+After=pif-api.service pif-worker.service
+OnFailure=pdkp-backup-alert.service
+ConditionPathIsDirectory=%h/_projects/personal-document-knowledge-platform/local/production
+
+[Service]
+Type=oneshot
+RemainAfterExit=true
+WorkingDirectory=%h/_projects/personal-document-knowledge-platform
+ExecStart=%h/_projects/personal-document-knowledge-platform/.venv/bin/python -m scripts.run_daily_backup --recover
+TimeoutStartSec=5m
+TimeoutStopSec=120
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,9 @@
+[Unit]
+Description=Notify about Personal Knowledge maintenance or credential expiry
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/logger -p user.err -t personal-knowledge "Plataforma precisa de atenção: executar make production-status no projeto."
+ExecStart=-/usr/bin/notify-send --app-name=PersonalKnowledge "Personal Knowledge: atenção necessária" "Executa make production-status no projeto para consultar backups, GPU e credenciais."
+NoNewPrivileges=true
+UMask=0077

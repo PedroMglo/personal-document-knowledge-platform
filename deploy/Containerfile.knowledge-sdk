@@ -1,0 +1,17 @@
+# Bounded offline SDK upgrade. The caller checks that the complete dependency
+# lock differs only in this reviewed wheel, and that both wheel dependencies
+# are identical. Never resolve/install transitive dependencies in this layer.
+ARG KNOWLEDGE_BASE
+FROM ${KNOWLEDGE_BASE}
+USER root
+COPY vendor/pif-sdk/pif_sdk-0.3.4-py3-none-any.whl /app/vendor/pif-sdk/
+COPY deploy/requirements.pif-sdk.txt /tmp/pif-sdk.txt
+RUN /opt/knowledge-venv/bin/pip install --no-index --no-deps --require-hashes --force-reinstall -r /tmp/pif-sdk.txt && \
+    /opt/knowledge-venv/bin/pip check && rm /tmp/pif-sdk.txt
+COPY deploy/requirements.runtime.txt /app/deploy/requirements.runtime.txt
+COPY src /app/src
+COPY db /app/db
+COPY web /app/web
+COPY contracts /app/contracts
+COPY scripts/add_room.py /app/scripts/add_room.py
+USER 1000:1000

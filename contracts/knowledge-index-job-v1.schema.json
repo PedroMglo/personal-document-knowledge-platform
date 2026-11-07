@@ -1,0 +1,80 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "const": "knowledge-index/v1",
+      "default": "knowledge-index/v1",
+      "title": "Contract",
+      "type": "string"
+    },
+    "event_id": {
+      "title": "Event Id",
+      "type": "string"
+    },
+    "source_system": {
+      "const": "paperless-ngx",
+      "default": "paperless-ngx",
+      "title": "Source System",
+      "type": "string"
+    },
+    "paperless_document_id": {
+      "exclusiveMinimum": 0,
+      "title": "Paperless Document Id",
+      "type": "integer"
+    },
+    "content_fingerprint": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Content Fingerprint",
+      "type": "string"
+    },
+    "metadata_revision": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Metadata Revision",
+      "type": "string"
+    },
+    "route_revision": {
+      "minimum": 1,
+      "title": "Route Revision",
+      "type": "integer"
+    },
+    "target_domain": {
+      "pattern": "^[a-z][a-z0-9_]{0,48}$",
+      "title": "Target Domain",
+      "type": "string"
+    },
+    "processing_profile": {
+      "title": "Processing Profile",
+      "type": "string"
+    },
+    "idempotency_key": {
+      "title": "Idempotency Key",
+      "type": "string"
+    },
+    "correlation_id": {
+      "title": "Correlation Id",
+      "type": "string"
+    },
+    "sensitivity": {
+      "default": "technical",
+      "enum": [
+        "technical",
+        "restricted"
+      ],
+      "title": "Sensitivity",
+      "type": "string"
+    }
+  },
+  "required": [
+    "event_id",
+    "paperless_document_id",
+    "content_fingerprint",
+    "metadata_revision",
+    "route_revision",
+    "target_domain",
+    "processing_profile",
+    "idempotency_key",
+    "correlation_id"
+  ],
+  "title": "IndexJob",
+  "type": "object"
+}

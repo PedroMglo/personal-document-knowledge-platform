@@ -1,0 +1,27 @@
+.env
+**/.env
+!**/.env.example
+local/
+__pycache__/
+*.pyc
+*.sqlite3
+.venv/
+.pif/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Platform secrets and local runtime
+*.secrets
+config/domains.local.yaml
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+dist/
+build/
+.agents/
+.codex/
+.aws/
+graphify-out/
+.releases/

@@ -1,0 +1,507 @@
+{
+  "kind": "knowledge-pif-onboarding-inventory",
+  "version": 1,
+  "status": "REVIEW_REQUIRED_NOT_EXECUTABLE",
+  "authorization_granted": false,
+  "production_bindings_generated": false,
+  "network_or_sql_used": false,
+  "pif_endpoint": "https://pif.tailbdd92e.ts.net",
+  "execution": {
+    "profile": "source",
+    "units_per_claim": 1
+  },
+  "reprocessing": "snapshot",
+  "staging_enabled": false,
+  "activation_requires": "succeeded",
+  "domains": {
+    "home": {
+      "database": "home_knowledge",
+      "adapter": "home",
+      "proposed_project": "knowledge.home",
+      "proposed_pipeline": "document-index-v1",
+      "proposed_connection_refs": {
+        "paperless": "ref:knowledge_home_paperless_v1",
+        "postgres": "ref:knowledge_home_postgres_v1",
+        "llm": "ref:knowledge_home_llm_v1",
+        "embedding": "ref:knowledge_home_embedding_v1"
+      },
+      "refs_registered": false,
+      "writer_role": "pdkp_home_pif_writer",
+      "route_revision": 1,
+      "required_tags": [
+        "KB/Casa"
+      ],
+      "approval_tag": "Indexacao/Aprovada",
+      "veto_tags": [
+        "Sensivel/Restrito",
+        "Rever/Indexacao",
+        "KB/Sintetico"
+      ],
+      "owner_allowlist_source": "private production registry; never wildcard",
+      "content_mode": "archive_pages",
+      "embedding": {
+        "provider": "ollama",
+        "model": "qwen3-embedding:0.6b",
+        "revision": "ac6da0dfba84a81fdbfbaf330198c33cd77c4cdfc53e8bc50eb581914a15621d",
+        "dimension": 1024,
+        "path_env": "KNOWLEDGE_MODEL_PATH",
+        "endpoint_env": "KNOWLEDGE_OLLAMA_BASE",
+        "query_prefix": "Instruct: Given a question in Portuguese, retrieve relevant passages from the personal document archive.\nQuery: ",
+        "gpu_layers": 999
+      },
+      "answer_model": {
+        "provider": "ollama",
+        "model": "qwen3:8b",
+        "revision": "500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41",
+        "endpoint_env": "KNOWLEDGE_OLLAMA_BASE",
+        "context": 6144,
+        "max_output": 1600,
+        "gpu_layers": 999
+      },
+      "targets": {
+        "home.chunks": {
+          "schema": "documents",
+          "table": "chunks",
+          "columns": [
+            "id",
+            "source_id",
+            "chunk_no",
+            "page_no",
+            "content",
+            "content_hash"
+          ],
+          "record_types": [
+            "home.chunk.v1"
+          ],
+          "partitioning": "source",
+          "vector_columns": [],
+          "contract_sha256": "da29effebd031f5c0d4181e66042c4f04e8c07761cb13f15c9796c506e452c6d"
+        },
+        "home.embeddings": {
+          "schema": "search",
+          "table": "chunk_embeddings",
+          "columns": [
+            "chunk_id",
+            "model_key",
+            "embedding"
+          ],
+          "record_types": [
+            "home.embedding.v1"
+          ],
+          "partitioning": "source",
+          "vector_columns": [
+            "embedding"
+          ],
+          "contract_sha256": "fc868140edee1f0386e21f5361e9f42d9a0d5af897c76f448a71150801dbf812"
+        },
+        "home.room": {
+          "schema": "core",
+          "table": "documented_rooms",
+          "columns": [
+            "record_type",
+            "entity_id",
+            "source_hash",
+            "paperless_document_id",
+            "physical_page",
+            "evidence_quote",
+            "evidence_start",
+            "evidence_end",
+            "validation_state",
+            "documentary_status",
+            "extraction_run_id",
+            "model_revision",
+            "payload",
+            "source_id",
+            "source_revision"
+          ],
+          "record_types": [
+            "home.room.v1"
+          ],
+          "partitioning": "source",
+          "vector_columns": [],
+          "contract_sha256": "71b5c9c52ae90e4d9c5e59d002b3c5cc27d5b36f468d000a8550b2a1841c5b6c"
+        },
+        "home.material": {
+          "schema": "core",
+          "table": "documented_materials",
+          "columns": [
+            "record_type",
+            "entity_id",
+            "source_hash",
+            "paperless_document_id",
+            "physical_page",
+            "evidence_quote",
+            "evidence_start",
+            "evidence_end",
+            "validation_state",
+            "documentary_status",
+            "extraction_run_id",
+            "model_revision",
+            "payload",
+            "source_id",
+            "source_revision"
+          ],
+          "record_types": [
+            "home.material.v1"
+          ],
+          "partitioning": "source",
+          "vector_columns": [],
+          "contract_sha256": "d383204276a6831c2185c24647c89c91d76abe86cce940ab339aabe87333bb51"
+        },
+        "home.equipment": {
+          "schema": "core",
+          "table": "documented_equipment",
+          "columns": [
+            "record_type",
+            "entity_id",
+            "source_hash",
+            "paperless_document_id",
+            "physical_page",
+            "evidence_quote",
+            "evidence_start",
+            "evidence_end",
+            "validation_state",
+            "documentary_status",
+            "extraction_run_id",
+            "model_revision",
+            "payload",
+            "source_id",
+            "source_revision"
+          ],
+          "record_types": [
+            "home.equipment.v1"
+          ],
+          "partitioning": "source",
+          "vector_columns": [],
+          "contract_sha256": "11d8e510ed9e04a8ec47d3a25368b72d21f5ea3a0470a4086c1cfd007d4c3f12"
+        },
+        "home.energy": {
+          "schema": "core",
+          "table": "documented_energy",
+          "columns": [
+            "record_type",
+            "entity_id",
+            "source_hash",
+            "paperless_document_id",
+            "physical_page",
+            "evidence_quote",
+            "evidence_start",
+            "evidence_end",
+            "validation_state",
+            "documentary_status",
+            "extraction_run_id",
+            "model_revision",
+            "payload",
+            "source_id",
+            "source_revision"
+          ],
+          "record_types": [
+            "home.energy.v1"
+          ],
+          "partitioning": "source",
+          "vector_columns": [],
+          "contract_sha256": "9ca43a315c2c30ad9f7f599d3eb33095875440e4fb80f1433e0b89c3c1a494a4"
+        },
+        "home.maintenance": {
+          "schema": "core",
+          "table": "documented_maintenance",
+          "columns": [
+            "record_type",
+            "entity_id",
+            "source_hash",
+            "paperless_document_id",
+            "physical_page",
+            "evidence_quote",
+            "evidence_start",
+            "evidence_end",
+            "validation_state",
+            "documentary_status",
+            "extraction_run_id",
+            "model_revision",
+            "payload",
+            "source_id",
+            "source_revision"
+          ],
+          "record_types": [
+            "home.maintenance.v1"
+          ],
+          "partitioning": "source",
+          "vector_columns": [],
+          "contract_sha256": "419147587889d40146465e456801723487888e4ed3ed211d675db80c4a6a7aec"
+        },
+        "home.relation": {
+          "schema": "core",
+          "table": "documented_relations",
+          "columns": [
+            "record_type",
+            "entity_id",
+            "source_hash",
+            "paperless_document_id",
+            "physical_page",
+            "evidence_quote",
+            "evidence_start",
+            "evidence_end",
+            "validation_state",
+            "documentary_status",
+            "extraction_run_id",
+            "model_revision",
+            "payload",
+            "source_id",
+            "source_revision"
+          ],
+          "record_types": [
+            "home.relation.v1"
+          ],
+          "partitioning": "source",
+          "vector_columns": [],
+          "contract_sha256": "01b8ef385b4e7b40431b77bc28e4dff04e6d517e4eff7ee01715b31452c4340c"
+        },
+        "home.proposal": {
+          "schema": "ingestion",
+          "table": "ai_pending_entities",
+          "columns": [
+            "record_type",
+            "entity_id",
+            "source_hash",
+            "paperless_document_id",
+            "physical_page",
+            "evidence_quote",
+            "evidence_start",
+            "evidence_end",
+            "validation_state",
+            "documentary_status",
+            "extraction_run_id",
+            "model_revision",
+            "payload",
+            "source_id",
+            "source_revision"
+          ],
+          "record_types": [
+            "home.proposal.v1"
+          ],
+          "partitioning": "source",
+          "vector_columns": [],
+          "contract_sha256": "8b91ff6ff9fd89be3fc857727147aec2f82096bfadbfc30989f6e2c184557b52"
+        }
+      },
+      "technical_partition_columns": [
+        "pif_project",
+        "pif_pipeline",
+        "pif_target",
+        "pif_source"
+      ],
+      "delivery_receipts": "public.pif_receipts",
+      "provenance_state": "proposed/documented; never physical confirmation"
+    },
+    "personal": {
+      "database": "personal_knowledge",
+      "adapter": "generic",
+      "proposed_project": "knowledge.personal",
+      "proposed_pipeline": "document-index-v1",
+      "proposed_connection_refs": {
+        "paperless": "ref:knowledge_personal_paperless_v1",
+        "postgres": "ref:knowledge_personal_postgres_v1",
+        "llm": "ref:knowledge_personal_llm_v1",
+        "embedding": "ref:knowledge_personal_embedding_v1"
+      },
+      "refs_registered": false,
+      "writer_role": "pdkp_personal_pif_writer",
+      "route_revision": 1,
+      "required_tags": [
+        "KB/Conhecimento"
+      ],
+      "approval_tag": "Indexacao/Aprovada",
+      "veto_tags": [
+        "Sensivel/Restrito",
+        "Rever/Indexacao",
+        "KB/Sintetico"
+      ],
+      "owner_allowlist_source": "private production registry; never wildcard",
+      "content_mode": "archive_pages",
+      "embedding": {
+        "provider": "ollama",
+        "model": "qwen3-embedding:0.6b",
+        "revision": "ac6da0dfba84a81fdbfbaf330198c33cd77c4cdfc53e8bc50eb581914a15621d",
+        "dimension": 1024,
+        "path_env": "KNOWLEDGE_MODEL_PATH",
+        "endpoint_env": "KNOWLEDGE_OLLAMA_BASE",
+        "query_prefix": "Instruct: Given a question in Portuguese, retrieve relevant passages from the personal document archive.\nQuery: ",
+        "gpu_layers": 999
+      },
+      "answer_model": {
+        "provider": "ollama",
+        "model": "qwen3:8b",
+        "revision": "500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41",
+        "endpoint_env": "KNOWLEDGE_OLLAMA_BASE",
+        "context": 6144,
+        "max_output": 1600,
+        "gpu_layers": 999
+      },
+      "targets": {
+        "chunks": {
+          "schema": "documents",
+          "table": "chunks",
+          "columns": [
+            "id",
+            "source_id",
+            "chunk_no",
+            "page_no",
+            "content",
+            "content_hash"
+          ],
+          "record_types": [
+            "document.chunk.v1"
+          ],
+          "partitioning": "source",
+          "vector_columns": [],
+          "contract_sha256": "21f1bd76f4e185d6cb74b34e95845dad2a3d2b5efa5c881b0ade5f27a1cf48b4"
+        },
+        "embeddings": {
+          "schema": "search",
+          "table": "chunk_embeddings",
+          "columns": [
+            "chunk_id",
+            "model_key",
+            "embedding"
+          ],
+          "record_types": [
+            "document.embedding.v1"
+          ],
+          "partitioning": "source",
+          "vector_columns": [
+            "embedding"
+          ],
+          "contract_sha256": "e29b4f5d69f2742b00b3327571ebf21b5e996d80768b6ce6156d17e5d0b7efbe"
+        },
+        "facts": {
+          "schema": "ingestion",
+          "table": "proposals",
+          "columns": [
+            "id",
+            "entity_kind",
+            "proposed_data",
+            "evidence",
+            "state",
+            "source_fingerprint",
+            "proposal_key",
+            "provenance_available",
+            "source_id"
+          ],
+          "record_types": [
+            "document.fact.v1"
+          ],
+          "partitioning": "source",
+          "vector_columns": [],
+          "contract_sha256": "ae2e5676b44f438fde156910ca786205e57a729a1a85f042bf4786d7292e423a"
+        }
+      },
+      "technical_partition_columns": [
+        "pif_project",
+        "pif_pipeline",
+        "pif_target",
+        "pif_source"
+      ],
+      "delivery_receipts": "public.pif_receipts",
+      "provenance_state": "proposed/documented; never physical confirmation"
+    }
+  },
+  "processor_candidates": {
+    "home_1_1_0": {
+      "wheel": "processors/home_ai/dist/pdkp_home_processors-1.1.0-py3-none-any.whl",
+      "sha256": "84920936688317b7df87da5b7166abf9569ad5aa1d049035d0cd5830172e32e2",
+      "processors": [
+        {
+          "release": "knowledge.home-prepare@1.1.0",
+          "manifest_sha256": "3c9f54df97a507ee97dcd1746c98711e2f9c5989ffc181ca0f92efe07a539192",
+          "sdk_compatibility": ">=0.3.3,<0.4",
+          "batch_scope": "source"
+        },
+        {
+          "release": "knowledge.home-ai@1.1.0",
+          "manifest_sha256": "fe001dd98040badcd078fcfae0fe2ed9ea73964de7e1aa4e04a0c3bc7b2d533c",
+          "sdk_compatibility": ">=0.3.3,<0.4",
+          "batch_scope": "source"
+        },
+        {
+          "release": "knowledge.home-embeddings@1.1.0",
+          "manifest_sha256": "cacfc91b1c2dbdf05651b430aca14ccd333ea03f482e857fe7f6a24b18b3f22d",
+          "sdk_compatibility": ">=0.3.3,<0.4",
+          "batch_scope": "source"
+        }
+      ],
+      "corrected_sandbox_compatibility": "NOT_RUN"
+    },
+    "personal_1_1_0": {
+      "wheel": "processors/document_ai/releases/1.1.0/pdkp_document_processors-1.1.0-py3-none-any.whl",
+      "sha256": "e0f08fcc3b569abf9a309c68a00592bd65c2a92e1335e1758948d67fcd2f2568",
+      "processors": [
+        {
+          "release": "knowledge.document-prepare@1.1.0",
+          "manifest_sha256": "bbe4fe5c30e72c8aac6ef73fd317bfa4a08162f7b43c6bbcbbfe6d4c444d4c02",
+          "sdk_compatibility": ">=0.3.3,<0.4",
+          "batch_scope": "source"
+        },
+        {
+          "release": "knowledge.document-ai@1.1.0",
+          "manifest_sha256": "645207608bb97fa0a762f26e4f47ed450b6fd98aeedda59fe028fa9984ea06dd",
+          "sdk_compatibility": ">=0.3.3,<0.4",
+          "batch_scope": "source"
+        },
+        {
+          "release": "knowledge.document-embeddings@1.1.0",
+          "manifest_sha256": "7496827fcfb2bb1f1458a5fb54eb715084b2c8200a13e14bedc2676e60191598",
+          "sdk_compatibility": ">=0.3.3,<0.4",
+          "batch_scope": "source"
+        }
+      ],
+      "corrected_sandbox_compatibility": "NOT_RUN"
+    },
+    "personal_1_1_1_quality_partial": {
+      "wheel": "processors/document_ai/releases/1.1.1/pdkp_document_processors-1.1.1-py3-none-any.whl",
+      "sha256": "8e275a55944da07caf884eae2808883a37fe79427452c7ce8b36f2c0de05a8a9",
+      "processors": [
+        {
+          "release": "knowledge.document-prepare@1.1.1",
+          "manifest_sha256": "b5436190b6e434a0617ddc222fd9492871a1d531a424627a882cd6feeb890369",
+          "sdk_compatibility": ">=0.3.3,<0.4",
+          "batch_scope": "source"
+        },
+        {
+          "release": "knowledge.document-ai@1.1.1",
+          "manifest_sha256": "af3df7adb37b0e766d962bd002f41ef08e1c10e754585df85701c69fc0dc0a00",
+          "sdk_compatibility": ">=0.3.3,<0.4",
+          "batch_scope": "source"
+        },
+        {
+          "release": "knowledge.document-embeddings@1.1.1",
+          "manifest_sha256": "f3c49c574f0813dcc81d4fb983a48d25ad095e5a733f79e31157b2465bd852f5",
+          "sdk_compatibility": ">=0.3.3,<0.4",
+          "batch_scope": "source"
+        }
+      ],
+      "corrected_sandbox_compatibility": "NOT_RUN"
+    }
+  },
+  "authorization_gap": {
+    "current_consumer_calls": [
+      "plan",
+      "register",
+      "submit",
+      "status"
+    ],
+    "current_required_scopes": [
+      "catalog:read",
+      "runs:read",
+      "runs:write",
+      "pipelines:write"
+    ],
+    "proposed_daily_scopes": [
+      "catalog:read",
+      "runs:read",
+      "runs:write"
+    ],
+    "compatible_as_is": false,
+    "preferred_resolution": "review explicit ephemeral submission in Knowledge before activation; no automatic scope expansion",
+    "new_candidate_contract_execution": "NOT_RUN"
+  }
+}

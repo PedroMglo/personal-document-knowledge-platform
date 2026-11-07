@@ -1,0 +1,55 @@
+# Example only: review owner IDs, routing, database names and bindings first.
+# Each enabled domain needs a separately approved PIF binding. No secrets here.
+version: 1
+default: deny
+control_dsn_env: CONTROL_DATABASE_URL
+control_database: knowledge_control
+paperless_api_env: PAPERLESS_API_BASE
+sync_token_env: PAPERLESS_SYNC_TOKEN
+domains:
+  - id: home
+    database: home_knowledge
+    dsn_env: HOME_DATABASE_URL
+    migration_dsn_env: HOME_MIGRATION_URL
+    adapter: home
+    enabled: true
+    route_revision: 1
+    processing_profile: paperless-archive-pages-ai-v1
+    sensitivity: technical
+    route:
+      require_all_tags: [KB/Casa]
+      deny_any_tags: [Sensivel/Restrito, Rever/Indexacao, KB/Sintetico]
+      approved_owner_ids: [1] # Replace with reviewed real owner IDs.
+      approval_tag: Indexacao/Aprovada
+    embedding: &embedding
+      provider: ollama
+      model: qwen3-embedding:0.6b
+      revision: ac6da0dfba84a81fdbfbaf330198c33cd77c4cdfc53e8bc50eb581914a15621d
+      dimension: 1024
+      endpoint_env: KNOWLEDGE_OLLAMA_BASE
+      gpu_layers: 999
+      query_prefix: "Instruct: Given a question in Portuguese, retrieve relevant passages from the personal document archive.\nQuery: "
+    answer_model: &answer
+      provider: ollama
+      model: qwen3:8b
+      revision: 500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41
+      endpoint_env: KNOWLEDGE_OLLAMA_BASE
+      context: 6144
+      max_output: 1600
+      gpu_layers: 999
+  - id: personal
+    database: personal_knowledge
+    dsn_env: PERSONAL_DATABASE_URL
+    migration_dsn_env: PERSONAL_MIGRATION_URL
+    adapter: generic
+    enabled: true
+    route_revision: 1
+    processing_profile: paperless-archive-pages-ai-v1
+    sensitivity: technical
+    route:
+      require_all_tags: [KB/Conhecimento]
+      deny_any_tags: [Sensivel/Restrito, Rever/Indexacao, KB/Sintetico]
+      approved_owner_ids: [1] # Replace; this is not an automatic grant.
+      approval_tag: Indexacao/Aprovada
+    embedding: *embedding
+    answer_model: *answer

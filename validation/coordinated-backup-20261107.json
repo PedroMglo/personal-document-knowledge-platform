@@ -1,0 +1,15 @@
+{
+  "observed_at": "2026-11-07",
+  "owner": "knowledge_20261107T210546263031Z",
+  "status": "PASS",
+  "native_status": "SUCCEEDED",
+  "recovery_complete": true,
+  "checkpoint_sha256": "37fe0313961a576da2d07a139ed4f63b520b1ca3f401ba31b6ee5a30ccd201b4",
+  "archive": "pdkp-20261107T210612546077Z.enc",
+  "archive_sha256": "efce04bcfc4593ac0182c146b50f6c3a56716c10605f728cb790a0d9cc9e9d08",
+  "offsite_verified": true,
+  "services_restarted": true,
+  "new_restore_databases": false,
+  "live_path": "installed-systemd-daily-service",
+  "key_included": false
+}

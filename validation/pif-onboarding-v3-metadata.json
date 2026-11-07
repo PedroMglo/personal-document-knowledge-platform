@@ -1,0 +1,18 @@
+{
+  "kind": "targeted-metadata-transport-unit-checks",
+  "status": "PASS",
+  "test_command": ".venv/bin/python -m pytest -q tests/test_paperless_metadata.py",
+  "pytest_summary": "15 passed in 0.21s",
+  "transport": "httpx.MockTransport; synthetic responses only",
+  "real_paperless_queried": false,
+  "sql_or_inference_executed": false,
+  "pif_0_6_execution": "NOT_RUN",
+  "production_deployed": false,
+  "sources_sha256": {
+    "src/knowledge/pif_sync.py": "d4cc14c1bed1e5514093ec73946e66d4dd1613aec733a27e97042dc9ca3130f7",
+    "src/knowledge/pif_templates.py": "e08c407891207e204d254f94ca4d64ef9d9acbe87907f7aad9ea78c4bdc8e0c8",
+    "src/knowledge/paperless.py": "95294204d43a03caae291b0c7045e35d0aefa5642ee99d3c16e6e9231d4c2bf0",
+    "tests/test_pif_onboarding.py": "852e0e4ef6cf268e787049db293be5dde0719bede37c199318db1aaea87c80fc",
+    "tests/test_paperless_metadata.py": "7c6671fb67c7eaceae072c242099ad68cc71f063b49a5a5024430b40255d2228"
+  }
+}

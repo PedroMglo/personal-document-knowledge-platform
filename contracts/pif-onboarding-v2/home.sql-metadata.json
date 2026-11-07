@@ -1,0 +1,607 @@
+{
+  "home.chunks": {
+    "columns": {
+      "id": {
+        "sql_type": "uuid"
+      },
+      "source_id": {
+        "sql_type": "uuid"
+      },
+      "chunk_no": {
+        "sql_type": "integer"
+      },
+      "page_no": {
+        "sql_type": "integer"
+      },
+      "content": {
+        "sql_type": "text"
+      },
+      "content_hash": {
+        "sql_type": "text"
+      },
+      "pif_project": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      },
+      "pif_pipeline": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      },
+      "pif_target": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      },
+      "pif_source": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      }
+    },
+    "primary_key": [
+      "id"
+    ],
+    "dimension_typmod_fixed": null,
+    "embedding_dimension_policy": null,
+    "constraints_and_guards": "Review ordered public DDL reference; not live introspection"
+  },
+  "home.embeddings": {
+    "columns": {
+      "chunk_id": {
+        "sql_type": "uuid"
+      },
+      "model_key": {
+        "sql_type": "text"
+      },
+      "embedding": {
+        "sql_type": "vector"
+      },
+      "pif_project": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      },
+      "pif_pipeline": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      },
+      "pif_target": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      },
+      "pif_source": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      }
+    },
+    "primary_key": [
+      "chunk_id",
+      "model_key"
+    ],
+    "dimension_typmod_fixed": false,
+    "embedding_dimension_policy": "1024 via search.embedding_models and embedding_dimension trigger",
+    "constraints_and_guards": "Review ordered public DDL reference; not live introspection"
+  },
+  "home.room": {
+    "columns": {
+      "record_type": {
+        "sql_type": "text"
+      },
+      "entity_id": {
+        "sql_type": "uuid"
+      },
+      "source_hash": {
+        "sql_type": "text"
+      },
+      "paperless_document_id": {
+        "sql_type": "bigint"
+      },
+      "physical_page": {
+        "sql_type": "integer"
+      },
+      "evidence_quote": {
+        "sql_type": "text"
+      },
+      "evidence_start": {
+        "sql_type": "integer"
+      },
+      "evidence_end": {
+        "sql_type": "integer"
+      },
+      "validation_state": {
+        "sql_type": "text"
+      },
+      "documentary_status": {
+        "sql_type": "text"
+      },
+      "extraction_run_id": {
+        "sql_type": "text"
+      },
+      "model_revision": {
+        "sql_type": "text"
+      },
+      "payload": {
+        "sql_type": "jsonb"
+      },
+      "source_id": {
+        "sql_type": "uuid"
+      },
+      "source_revision": {
+        "sql_type": "text"
+      },
+      "pif_project": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      },
+      "pif_pipeline": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      },
+      "pif_target": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      },
+      "pif_source": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      }
+    },
+    "primary_key": [
+      "record_type",
+      "pif_project",
+      "pif_pipeline",
+      "pif_target",
+      "entity_id"
+    ],
+    "dimension_typmod_fixed": null,
+    "embedding_dimension_policy": null,
+    "constraints_and_guards": "Review ordered public DDL reference; not live introspection"
+  },
+  "home.material": {
+    "columns": {
+      "record_type": {
+        "sql_type": "text"
+      },
+      "entity_id": {
+        "sql_type": "uuid"
+      },
+      "source_hash": {
+        "sql_type": "text"
+      },
+      "paperless_document_id": {
+        "sql_type": "bigint"
+      },
+      "physical_page": {
+        "sql_type": "integer"
+      },
+      "evidence_quote": {
+        "sql_type": "text"
+      },
+      "evidence_start": {
+        "sql_type": "integer"
+      },
+      "evidence_end": {
+        "sql_type": "integer"
+      },
+      "validation_state": {
+        "sql_type": "text"
+      },
+      "documentary_status": {
+        "sql_type": "text"
+      },
+      "extraction_run_id": {
+        "sql_type": "text"
+      },
+      "model_revision": {
+        "sql_type": "text"
+      },
+      "payload": {
+        "sql_type": "jsonb"
+      },
+      "source_id": {
+        "sql_type": "uuid"
+      },
+      "source_revision": {
+        "sql_type": "text"
+      },
+      "pif_project": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      },
+      "pif_pipeline": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      },
+      "pif_target": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      },
+      "pif_source": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      }
+    },
+    "primary_key": [
+      "record_type",
+      "pif_project",
+      "pif_pipeline",
+      "pif_target",
+      "entity_id"
+    ],
+    "dimension_typmod_fixed": null,
+    "embedding_dimension_policy": null,
+    "constraints_and_guards": "Review ordered public DDL reference; not live introspection"
+  },
+  "home.equipment": {
+    "columns": {
+      "record_type": {
+        "sql_type": "text"
+      },
+      "entity_id": {
+        "sql_type": "uuid"
+      },
+      "source_hash": {
+        "sql_type": "text"
+      },
+      "paperless_document_id": {
+        "sql_type": "bigint"
+      },
+      "physical_page": {
+        "sql_type": "integer"
+      },
+      "evidence_quote": {
+        "sql_type": "text"
+      },
+      "evidence_start": {
+        "sql_type": "integer"
+      },
+      "evidence_end": {
+        "sql_type": "integer"
+      },
+      "validation_state": {
+        "sql_type": "text"
+      },
+      "documentary_status": {
+        "sql_type": "text"
+      },
+      "extraction_run_id": {
+        "sql_type": "text"
+      },
+      "model_revision": {
+        "sql_type": "text"
+      },
+      "payload": {
+        "sql_type": "jsonb"
+      },
+      "source_id": {
+        "sql_type": "uuid"
+      },
+      "source_revision": {
+        "sql_type": "text"
+      },
+      "pif_project": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      },
+      "pif_pipeline": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      },
+      "pif_target": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      },
+      "pif_source": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      }
+    },
+    "primary_key": [
+      "record_type",
+      "pif_project",
+      "pif_pipeline",
+      "pif_target",
+      "entity_id"
+    ],
+    "dimension_typmod_fixed": null,
+    "embedding_dimension_policy": null,
+    "constraints_and_guards": "Review ordered public DDL reference; not live introspection"
+  },
+  "home.energy": {
+    "columns": {
+      "record_type": {
+        "sql_type": "text"
+      },
+      "entity_id": {
+        "sql_type": "uuid"
+      },
+      "source_hash": {
+        "sql_type": "text"
+      },
+      "paperless_document_id": {
+        "sql_type": "bigint"
+      },
+      "physical_page": {
+        "sql_type": "integer"
+      },
+      "evidence_quote": {
+        "sql_type": "text"
+      },
+      "evidence_start": {
+        "sql_type": "integer"
+      },
+      "evidence_end": {
+        "sql_type": "integer"
+      },
+      "validation_state": {
+        "sql_type": "text"
+      },
+      "documentary_status": {
+        "sql_type": "text"
+      },
+      "extraction_run_id": {
+        "sql_type": "text"
+      },
+      "model_revision": {
+        "sql_type": "text"
+      },
+      "payload": {
+        "sql_type": "jsonb"
+      },
+      "source_id": {
+        "sql_type": "uuid"
+      },
+      "source_revision": {
+        "sql_type": "text"
+      },
+      "pif_project": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      },
+      "pif_pipeline": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      },
+      "pif_target": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      },
+      "pif_source": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      }
+    },
+    "primary_key": [
+      "record_type",
+      "pif_project",
+      "pif_pipeline",
+      "pif_target",
+      "entity_id"
+    ],
+    "dimension_typmod_fixed": null,
+    "embedding_dimension_policy": null,
+    "constraints_and_guards": "Review ordered public DDL reference; not live introspection"
+  },
+  "home.maintenance": {
+    "columns": {
+      "record_type": {
+        "sql_type": "text"
+      },
+      "entity_id": {
+        "sql_type": "uuid"
+      },
+      "source_hash": {
+        "sql_type": "text"
+      },
+      "paperless_document_id": {
+        "sql_type": "bigint"
+      },
+      "physical_page": {
+        "sql_type": "integer"
+      },
+      "evidence_quote": {
+        "sql_type": "text"
+      },
+      "evidence_start": {
+        "sql_type": "integer"
+      },
+      "evidence_end": {
+        "sql_type": "integer"
+      },
+      "validation_state": {
+        "sql_type": "text"
+      },
+      "documentary_status": {
+        "sql_type": "text"
+      },
+      "extraction_run_id": {
+        "sql_type": "text"
+      },
+      "model_revision": {
+        "sql_type": "text"
+      },
+      "payload": {
+        "sql_type": "jsonb"
+      },
+      "source_id": {
+        "sql_type": "uuid"
+      },
+      "source_revision": {
+        "sql_type": "text"
+      },
+      "pif_project": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      },
+      "pif_pipeline": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      },
+      "pif_target": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      },
+      "pif_source": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      }
+    },
+    "primary_key": [
+      "record_type",
+      "pif_project",
+      "pif_pipeline",
+      "pif_target",
+      "entity_id"
+    ],
+    "dimension_typmod_fixed": null,
+    "embedding_dimension_policy": null,
+    "constraints_and_guards": "Review ordered public DDL reference; not live introspection"
+  },
+  "home.relation": {
+    "columns": {
+      "record_type": {
+        "sql_type": "text"
+      },
+      "entity_id": {
+        "sql_type": "uuid"
+      },
+      "source_hash": {
+        "sql_type": "text"
+      },
+      "paperless_document_id": {
+        "sql_type": "bigint"
+      },
+      "physical_page": {
+        "sql_type": "integer"
+      },
+      "evidence_quote": {
+        "sql_type": "text"
+      },
+      "evidence_start": {
+        "sql_type": "integer"
+      },
+      "evidence_end": {
+        "sql_type": "integer"
+      },
+      "validation_state": {
+        "sql_type": "text"
+      },
+      "documentary_status": {
+        "sql_type": "text"
+      },
+      "extraction_run_id": {
+        "sql_type": "text"
+      },
+      "model_revision": {
+        "sql_type": "text"
+      },
+      "payload": {
+        "sql_type": "jsonb"
+      },
+      "source_id": {
+        "sql_type": "uuid"
+      },
+      "source_revision": {
+        "sql_type": "text"
+      },
+      "pif_project": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      },
+      "pif_pipeline": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      },
+      "pif_target": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      },
+      "pif_source": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      }
+    },
+    "primary_key": [
+      "record_type",
+      "pif_project",
+      "pif_pipeline",
+      "pif_target",
+      "entity_id"
+    ],
+    "dimension_typmod_fixed": null,
+    "embedding_dimension_policy": null,
+    "constraints_and_guards": "Review ordered public DDL reference; not live introspection"
+  },
+  "home.proposal": {
+    "columns": {
+      "record_type": {
+        "sql_type": "text"
+      },
+      "entity_id": {
+        "sql_type": "uuid"
+      },
+      "source_hash": {
+        "sql_type": "text"
+      },
+      "paperless_document_id": {
+        "sql_type": "bigint"
+      },
+      "physical_page": {
+        "sql_type": "integer"
+      },
+      "evidence_quote": {
+        "sql_type": "text"
+      },
+      "evidence_start": {
+        "sql_type": "integer"
+      },
+      "evidence_end": {
+        "sql_type": "integer"
+      },
+      "validation_state": {
+        "sql_type": "text"
+      },
+      "documentary_status": {
+        "sql_type": "text"
+      },
+      "extraction_run_id": {
+        "sql_type": "text"
+      },
+      "model_revision": {
+        "sql_type": "text"
+      },
+      "payload": {
+        "sql_type": "jsonb"
+      },
+      "source_id": {
+        "sql_type": "uuid"
+      },
+      "source_revision": {
+        "sql_type": "text"
+      },
+      "pif_project": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      },
+      "pif_pipeline": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      },
+      "pif_target": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      },
+      "pif_source": {
+        "sql_type": "text",
+        "provided_by": "PIF router"
+      }
+    },
+    "primary_key": [
+      "record_type",
+      "pif_project",
+      "pif_pipeline",
+      "pif_target",
+      "entity_id"
+    ],
+    "dimension_typmod_fixed": null,
+    "embedding_dimension_policy": null,
+    "constraints_and_guards": "Review ordered public DDL reference; not live introspection"
+  }
+}

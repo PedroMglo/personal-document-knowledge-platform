@@ -1,0 +1,102 @@
+{
+  "api_version": "pif/pipeline/v2",
+  "kind": "pipeline",
+  "project_id": "knowledge.personal",
+  "pipeline_id": "document-index-v1",
+  "revision": 1,
+  "source": {
+    "type": "paperless",
+    "connection_ref": "ref:knowledge_personal_paperless_v1"
+  },
+  "execution": {
+    "profile": "source",
+    "units_per_claim": 1
+  },
+  "reprocessing": "snapshot",
+  "policy": {
+    "default": "deny",
+    "classification_scopes": [
+      "technical"
+    ],
+    "source_selectors": {
+      "all": true
+    }
+  },
+  "processors": [
+    {
+      "use": "knowledge.document-prepare@1.1.0",
+      "with": {
+        "source_refs": {},
+        "single_page_only": false,
+        "chunk_size": 1600
+      }
+    },
+    {
+      "use": "knowledge.document-ai@1.1.0",
+      "with": {
+        "provider_ref": "ref:knowledge_personal_llm_v1",
+        "field": "content"
+      }
+    },
+    {
+      "use": "knowledge.document-embeddings@1.1.0",
+      "with": {
+        "provider_ref": "ref:knowledge_personal_embedding_v1",
+        "field": "content"
+      }
+    }
+  ],
+  "targets": [
+    {
+      "id": "chunks",
+      "connection_ref": "ref:knowledge_personal_postgres_v1",
+      "dataset_ref": "chunks",
+      "mode": "upsert",
+      "mapping": {
+        "id": "id",
+        "source_id": "document_source_id",
+        "chunk_no": "chunk_no",
+        "page_no": "page_no",
+        "content": "content",
+        "content_hash": "content_hash"
+      },
+      "record_types": [
+        "document.chunk.v1"
+      ]
+    },
+    {
+      "id": "embeddings",
+      "connection_ref": "ref:knowledge_personal_postgres_v1",
+      "dataset_ref": "embeddings",
+      "mode": "upsert",
+      "mapping": {
+        "chunk_id": "chunk_id",
+        "model_key": "model_key",
+        "embedding": "embedding"
+      },
+      "record_types": [
+        "document.embedding.v1"
+      ]
+    },
+    {
+      "id": "facts",
+      "connection_ref": "ref:knowledge_personal_postgres_v1",
+      "dataset_ref": "facts",
+      "mode": "upsert",
+      "mapping": {
+        "id": "id",
+        "entity_kind": "entity_kind",
+        "proposed_data": "proposed_data",
+        "evidence": "evidence",
+        "state": "state",
+        "source_fingerprint": "source_fingerprint",
+        "proposal_key": "proposal_key",
+        "provenance_available": "provenance_available",
+        "source_id": "document_source_id"
+      },
+      "record_types": [
+        "document.fact.v1"
+      ]
+    }
+  ]
+}

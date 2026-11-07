@@ -1,0 +1,38 @@
+# Optional local Office conversion. Merge with compose.yaml after selecting image
+# digests. No host ports, external routes or cloud conversion endpoints.
+services:
+  paperless:
+    environment:
+      PAPERLESS_TIKA_ENABLED: 'true'
+      PAPERLESS_TIKA_ENDPOINT: http://${COMPOSE_PROJECT_NAME}-tika:9998
+      PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://${COMPOSE_PROJECT_NAME}-gotenberg:3000
+    depends_on:
+      tika: {condition: service_started}
+      gotenberg: {condition: service_started}
+  tika:
+    image: ${TIKA_IMAGE:?pin reviewed official Apache Tika image}
+    restart: unless-stopped
+    networks:
+      internal:
+        aliases: ['${COMPOSE_PROJECT_NAME}-tika']
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    tmpfs: ['/tmp:rw,nosuid,size=512m']
+    pids_limit: 128
+    mem_limit: 1g
+    environment: {JAVA_TOOL_OPTIONS: '-Xmx768m'}
+    dns: ['127.0.0.1']
+  gotenberg:
+    image: ${GOTENBERG_IMAGE:?pin reviewed official Gotenberg image}
+    restart: unless-stopped
+    command: [gotenberg, '--chromium-disable-javascript=true', '--chromium-allow-list=file:///tmp/.*']
+    networks:
+      internal:
+        aliases: ['${COMPOSE_PROJECT_NAME}-gotenberg']
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    tmpfs: ['/tmp:rw,nosuid,size=1g']
+    pids_limit: 256
+    mem_limit: 2g
+    shm_size: 256m
+    dns: ['127.0.0.1']

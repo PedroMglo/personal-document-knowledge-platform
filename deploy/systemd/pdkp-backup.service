@@ -1,0 +1,17 @@
+[Unit]
+Description=Personal Knowledge coordinated encrypted backup
+Requires=pdkp-recovery.service
+After=pdkp-recovery.service
+OnFailure=pdkp-backup-alert.service
+ConditionPathIsDirectory=%h/_projects/personal-document-knowledge-platform/local/production
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/_projects/personal-document-knowledge-platform
+ExecStart=%h/_projects/personal-document-knowledge-platform/.venv/bin/python -m scripts.run_daily_backup --run
+ExecStartPost=%h/_projects/personal-document-knowledge-platform/.venv/bin/python -m scripts.production_status
+TimeoutStartSec=2h
+TimeoutStopSec=120
+KillMode=mixed
+NoNewPrivileges=true
+UMask=0077

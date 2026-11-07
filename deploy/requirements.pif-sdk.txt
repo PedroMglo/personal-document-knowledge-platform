@@ -1,0 +1,2 @@
+/app/vendor/pif-sdk/pif_sdk-0.3.4-py3-none-any.whl \
+    --hash=sha256:56ce4af7894726dc3c7279b6488a857b84946944a2452e15826bdba8c6ee5f1f

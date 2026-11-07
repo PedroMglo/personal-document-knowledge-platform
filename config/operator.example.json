@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "default_profile": "personal",
+  "profiles": {
+    "personal": {
+      "description": "Exemplo: adaptar à instalação privada autorizada",
+      "purpose": "daily",
+      "api_base": "http://127.0.0.1:18081",
+      "paperless_url": "http://127.0.0.1:18080",
+      "mcp_url": "http://127.0.0.1:18082/mcp",
+      "default_domain": "personal",
+      "token_env": "KNOWLEDGE_PERSONAL_TOKEN"
+    }
+  }
+}

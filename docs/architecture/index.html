@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'">
+  <title>Arquitetura — Personal Knowledge Platform</title>
+  <link rel="stylesheet" href="diagram.css">
+</head>
+<body>
+  <header>
+    <p>PERSONAL DOCUMENT &amp; KNOWLEDGE PLATFORM</p>
+    <h1>Arquitetura completa</h1>
+    <p>Arquivo Paperless único, domínios PostgreSQL independentes e inferência local na GPU.</p>
+    <nav aria-label="Controlos do diagrama">
+      <label>Zoom <input id="zoom" type="range" min="25" max="200" step="5" value="80"></label>
+      <output id="scale">80%</output><button id="fit" type="button">Ajustar à largura</button>
+      <a href="assets/platform.svg">Abrir SVG</a><a href="assets/platform.png">Abrir PNG</a>
+      <a href="../ARCHITECTURE.md">Explicação detalhada</a>
+    </nav>
+    <p class="note">A publicação Tailscale final e a produção integral têm validações pendentes. Consulte o estado indicado em cada componente.</p>
+  </header>
+  <main id="viewport" tabindex="0" aria-label="Diagrama com deslocação horizontal e vertical">
+    <img id="diagram" src="assets/platform.svg" alt="Arquitetura: pessoas e agentes, Paperless, reconciliação Knowledge, motor PIF separado, IA local, bases PostgreSQL independentes, pesquisa com ACL e backups.">
+  </main>
+  <script src="diagram.js"></script>
+</body>
+</html>

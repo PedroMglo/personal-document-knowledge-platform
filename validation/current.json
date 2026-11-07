@@ -1,0 +1,239 @@
+{
+  "kind": "sanitized-validation-summary",
+  "release_certification": false,
+  "generated_utc": "2026-11-03T23:24:42.869105+00:00",
+  "office": {
+    "office-pif-050": {
+      "status": "PARTIAL",
+      "pif_run_id": "2d1f6ee3b2dc489382595cc4d01dc24f",
+      "model": "qwen3:8b",
+      "model_revision": "500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41",
+      "llm_calls": 5,
+      "local_gpu_verified": true,
+      "formats_with_validated_facts": 3,
+      "production_archive_modified": false,
+      "formats": {
+        "docx": {
+          "status": "NO_VALIDATED_FACTS",
+          "chunks": 1,
+          "vectors": 1,
+          "dimension": 1024,
+          "facts": 0
+        },
+        "xlsx": {
+          "status": "PASS",
+          "chunks": 1,
+          "vectors": 1,
+          "dimension": 1024,
+          "facts": 2
+        },
+        "pptx": {
+          "status": "PASS",
+          "chunks": 1,
+          "vectors": 1,
+          "dimension": 1024,
+          "facts": 1
+        },
+        "odt": {
+          "status": "PASS",
+          "chunks": 1,
+          "vectors": 1,
+          "dimension": 1024,
+          "facts": 4
+        },
+        "eml": {
+          "status": "NO_VALIDATED_FACTS",
+          "chunks": 1,
+          "vectors": 1,
+          "dimension": 1024,
+          "facts": 0
+        }
+      }
+    },
+    "office-pif-050-qwen35": {
+      "status": "PARTIAL",
+      "pif_run_id": "89066ef2c89c4768be3adf1f9b81686e",
+      "model": "qwen3.5:4b-q4_K_M",
+      "model_revision": "2a654d98e6fba55d452b7043684e9b57a947e393bbffa62485a7aac05ee4eefd",
+      "llm_calls": 5,
+      "local_gpu_verified": true,
+      "formats_with_validated_facts": 3,
+      "production_archive_modified": false,
+      "formats": {
+        "docx": {
+          "status": "PASS",
+          "chunks": 1,
+          "vectors": 1,
+          "dimension": 1024,
+          "facts": 1
+        },
+        "xlsx": {
+          "status": "PASS",
+          "chunks": 1,
+          "vectors": 1,
+          "dimension": 1024,
+          "facts": 1
+        },
+        "pptx": {
+          "status": "PASS",
+          "chunks": 1,
+          "vectors": 1,
+          "dimension": 1024,
+          "facts": 1
+        },
+        "odt": {
+          "status": "NO_VALIDATED_FACTS",
+          "chunks": 1,
+          "vectors": 1,
+          "dimension": 1024,
+          "facts": 0
+        },
+        "eml": {
+          "status": "NO_VALIDATED_FACTS",
+          "chunks": 1,
+          "vectors": 1,
+          "dimension": 1024,
+          "facts": 0
+        }
+      }
+    },
+    "office-pif-050-qwen8-v111": {
+      "status": "PARTIAL",
+      "pif_run_id": "726b766577064f75bfc398480fce922f",
+      "model": "qwen3:8b",
+      "model_revision": "500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41",
+      "processor_version": "1.1.1",
+      "llm_calls": 5,
+      "local_gpu_verified": true,
+      "formats_with_validated_facts": 4,
+      "same_inputs_repeated": true,
+      "production_archive_modified": false,
+      "formats": {
+        "docx": {
+          "status": "PASS",
+          "chunks": 1,
+          "vectors": 1,
+          "dimension": 1024,
+          "facts": 2
+        },
+        "xlsx": {
+          "status": "PASS",
+          "chunks": 1,
+          "vectors": 1,
+          "dimension": 1024,
+          "facts": 2
+        },
+        "pptx": {
+          "status": "NO_VALIDATED_FACTS",
+          "chunks": 1,
+          "vectors": 1,
+          "dimension": 1024,
+          "facts": 0
+        },
+        "odt": {
+          "status": "PASS",
+          "chunks": 1,
+          "vectors": 1,
+          "dimension": 1024,
+          "facts": 1
+        },
+        "eml": {
+          "status": "PASS",
+          "chunks": 1,
+          "vectors": 1,
+          "dimension": 1024,
+          "facts": 2
+        }
+      }
+    }
+  },
+  "office_consumption": {
+    "status": "PASS",
+    "rest": true,
+    "mcp_stdio": true,
+    "tools": 9,
+    "anonymous_denied": true,
+    "cross_domain_denied": true,
+    "semantic_hybrid": true,
+    "mcp_local_gpu_rag": true,
+    "sql_values_unchanged": true,
+    "no_new_pif_execution": true,
+    "rag_cases": {
+      "docx": {
+        "status": "PASS",
+        "answer_state": "documented",
+        "citations": 1,
+        "generation_calls": 1,
+        "local_gpu": true
+      },
+      "xlsx": {
+        "status": "PASS",
+        "answer_state": "documented",
+        "citations": 2,
+        "generation_calls": 1,
+        "local_gpu": true
+      },
+      "pptx": {
+        "status": "PASS",
+        "answer_state": "documented",
+        "citations": 1,
+        "generation_calls": 1,
+        "local_gpu": true
+      },
+      "odt": {
+        "status": "PASS",
+        "answer_state": "documented",
+        "citations": 2,
+        "generation_calls": 1,
+        "local_gpu": true
+      },
+      "eml": {
+        "status": "PASS",
+        "answer_state": "documented",
+        "citations": 1,
+        "generation_calls": 1,
+        "local_gpu": true
+      },
+      "unknown": {
+        "status": "PASS",
+        "answer_state": "unknown",
+        "citations": 0,
+        "generation_calls": 0,
+        "local_gpu": false
+      }
+    }
+  },
+  "namespace_guard": {
+    "status": "PASS",
+    "foreign_namespace_denied": true,
+    "pending_content_hidden": true,
+    "injected_qa_row_removed": true,
+    "source_reactivated": true,
+    "new_inference_calls": 0
+  },
+  "restored_queries": {
+    "status": "PASS",
+    "all_restored_table_value_hashes_unchanged": true,
+    "pif_controls_executed": false,
+    "production_changed": false
+  },
+  "production_image": {
+    "status": "PASS",
+    "image": "sha256:fe044317d9c4bc314e5d4ca07bfb60dbdc31ea84139244ae06ec67cc38081ce2",
+    "source_hashes_match": true,
+    "credentials_and_https_preserved": true,
+    "pif_started": false,
+    "migrations_applied": false,
+    "paperless_restarted": false
+  },
+  "configuration_backup": {
+    "status": "PASS",
+    "kind": "configuration-complement-only",
+    "archive": "pdkp-20261103T232341046536Z.enc",
+    "files": 36,
+    "sha256": "6ce46478281e12e83c39544c2ebe36f4d545f52447d3a55087a77e0c766adf84",
+    "sandisk_sha256_matches": true,
+    "full_database_backup_repeated": false,
+    "recovery_key_copied": false
+  }
+}

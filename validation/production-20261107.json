@@ -1,0 +1,56 @@
+{
+  "kind": "sanitized-production-operation-delta",
+  "observed_utc": "2026-11-07T21:24:35.947612+00:00",
+  "baseline_receipt": "production-20261104.json",
+  "operational_status": "READY_AFTER_DAILY_SERVICE_SUCCESS",
+  "backup": {
+    "observed_at": "2026-11-07",
+    "owner": "knowledge_20261107T210546263031Z",
+    "status": "PASS",
+    "native_status": "SUCCEEDED",
+    "recovery_complete": true,
+    "checkpoint_sha256": "37fe0313961a576da2d07a139ed4f63b520b1ca3f401ba31b6ee5a30ccd201b4",
+    "archive": "pdkp-20261107T210612546077Z.enc",
+    "archive_sha256": "efce04bcfc4593ac0182c146b50f6c3a56716c10605f728cb790a0d9cc9e9d08",
+    "offsite_verified": true,
+    "services_restarted": true,
+    "new_restore_databases": false,
+    "live_path": "installed-systemd-daily-service",
+    "key_included": false
+  },
+  "recovery_regressions": {
+    "passed": 18,
+    "full_historical_batteries_repeated": false
+  },
+  "remote_portal_api": "OWNER_CONFIRMED_AUTHENTICATED_OTHER_TAILNET_DEVICE",
+  "remote_mcp_other_device": "NOT_RUN_ADDITIONAL_CHECK",
+  "final_real_document": {
+    "state": "CANCELLED_AFTER_LLM_BATCH_TIMEOUT",
+    "run_id": "f1be39601a9b406e9685914631c58b4c",
+    "pages": 83,
+    "attempt": 3,
+    "scope": "existing-QA-clone-and-datasets-only",
+    "production_documents_or_acl_changed": false,
+    "original_hash_and_mtime_checked_before_inference": true,
+    "successful_final_e2e": false,
+    "reason": "llm_batch_timeout at1800s; current schema max3600; owner approved configurable3h and recovery PIF work",
+    "gpu_local_calls_observed": true
+  },
+  "source_sha256": {
+    "scripts/run_daily_backup.py": "d4f23f0d7a6cca8800c8f6da3b995f7b720227a90ecf6eb64ea709c9f3f7bf59",
+    "scripts/production_status.py": "35d31b5ced6e5fd98a8f0c040a77ed2f363e0258daeb9bc800e53ccfff7cb3a6",
+    "scripts/pif_backup_contract.py": "c94ff0580483c9d40383d0a22e169f67ee8e131990d5cfba8bfde7565468bb5e",
+    "scripts/daily_production_backup.py": "0dbc657c73848c46d0458cf57b24186efd76623f52877ef7c89ed5b14e7a76df",
+    "scripts/validate_final_real.py": "d2a31bf677b84790ad83ef01bb54c2ae0c57c0707d773ffb4977ea1028eebe88",
+    "scripts/verify_central_pilot_clients.py": "683caac9e4fb5cd0ce78c4efefe16bc8b4691c524425cbb131be46a0bccca8c4",
+    "tests/test_coordinated_backup.py": "4f705b42a403c7142bc5ca3c5a7dd5f74a2ce97dece08d22227d9aa373125624"
+  },
+  "commits_tags_push": "SUSPENDED",
+  "private_content_or_credentials_included": false,
+  "long_workloads": {
+    "requested_batch_budget_seconds": 10800,
+    "implementation_status": "PIF_OWNER_IMPLEMENTATION_REQUESTED_AND_QUEUED",
+    "globally_imposed_to_all_jobs": false,
+    "new_full_run_submitted": false
+  }
+}

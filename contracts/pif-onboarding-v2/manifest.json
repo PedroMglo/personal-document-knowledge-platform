@@ -1,0 +1,191 @@
+{
+  "kind": "sanitized-pif-onboarding-extension",
+  "version": 2,
+  "status": "REVIEW_REQUIRED_NOT_AUTHORIZED",
+  "reviewed_v1_sha256": "a5608d6830ad4d60ed63c2b73c37b26321dde087150b202c17ddbc6b2b831916",
+  "private_inputs_read": false,
+  "sql_network_inference_executed": false,
+  "candidate_runtime_execution": "NOT_RUN",
+  "consumer_changes_deployed": false,
+  "staging": false,
+  "domains": {
+    "home": {
+      "project": "knowledge.home",
+      "refs": {
+        "paperless": "ref:knowledge_home_paperless_v1",
+        "postgres": "ref:knowledge_home_postgres_v1",
+        "llm": "ref:knowledge_home_llm_v1",
+        "embedding": "ref:knowledge_home_embedding_v1"
+      },
+      "database": "home_knowledge",
+      "writer_role": "pdkp_home_pif_writer",
+      "pipeline_revision": 1,
+      "template_canonical_sha256": "f9212d419cee52077efbe0b8a4a0fc1dac95b7b2b9f42242e2deb17d197864a3",
+      "dataset_contract_sha256": {
+        "home.chunks": "da29effebd031f5c0d4181e66042c4f04e8c07761cb13f15c9796c506e452c6d",
+        "home.embeddings": "fc868140edee1f0386e21f5361e9f42d9a0d5af897c76f448a71150801dbf812",
+        "home.room": "71b5c9c52ae90e4d9c5e59d002b3c5cc27d5b36f468d000a8550b2a1841c5b6c",
+        "home.material": "d383204276a6831c2185c24647c89c91d76abe86cce940ab339aabe87333bb51",
+        "home.equipment": "11d8e510ed9e04a8ec47d3a25368b72d21f5ea3a0470a4086c1cfd007d4c3f12",
+        "home.energy": "9ca43a315c2c30ad9f7f599d3eb33095875440e4fb80f1433e0b89c3c1a494a4",
+        "home.maintenance": "419147587889d40146465e456801723487888e4ed3ed211d675db80c4a6a7aec",
+        "home.relation": "01b8ef385b4e7b40431b77bc28e4dff04e6d517e4eff7ee01715b31452c4340c",
+        "home.proposal": "8b91ff6ff9fd89be3fc857727147aec2f82096bfadbfc30989f6e2c184557b52"
+      },
+      "selected_for_compatibility_review_only": [
+        "knowledge.home-prepare@1.1.0",
+        "knowledge.home-ai@1.1.0",
+        "knowledge.home-embeddings@1.1.0"
+      ],
+      "release_directory": "processors/home_ai/releases/1.1.0",
+      "manifests": {
+        "prepare": "3c9f54df97a507ee97dcd1746c98711e2f9c5989ffc181ca0f92efe07a539192",
+        "ai": "fe001dd98040badcd078fcfae0fe2ed9ea73964de7e1aa4e04a0c3bc7b2d533c",
+        "embeddings": "cacfc91b1c2dbdf05651b430aca14ccd333ea03f482e857fe7f6a24b18b3f22d"
+      },
+      "wheel_sha256": "84920936688317b7df87da5b7166abf9569ad5aa1d049035d0cd5830172e32e2",
+      "source_refs_materialization": "Only processors[0].with.source_refs is populated from authorized current metadata; revision stays 1 in ephemeral mode",
+      "submission_mode": "ephemeral",
+      "ttl_seconds": 3600,
+      "runner_scopes": [
+        "catalog:read",
+        "runs:read",
+        "runs:write"
+      ],
+      "proposed_verification_identity": {
+        "scopes": [
+          "runs:read",
+          "audit:read"
+        ],
+        "project": "knowledge.home",
+        "connection_refs": [
+          "ref:knowledge_home_paperless_v1",
+          "ref:knowledge_home_postgres_v1",
+          "ref:knowledge_home_llm_v1",
+          "ref:knowledge_home_embedding_v1"
+        ],
+        "reason": "Activation requires inference and delivery audit proof",
+        "issued": false,
+        "authorization": "Owner decision required; audit exposes this project, not connection-filtered"
+      },
+      "extraction_provider_policy": {
+        "model": "qwen3:8b",
+        "model_digest": "sha256:500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41",
+        "require_gpu": true,
+        "num_gpu": 999,
+        "context_tokens": 8192,
+        "max_output_tokens": 4096,
+        "timeout_seconds": 1800,
+        "max_records": 256,
+        "response_schema_sha256": "c8480e51b8850b322ff5998f6b515e8084a1d29b2af56b4563493b1939ac712a",
+        "instructions_source": "processors/home_ai/releases/1.1.0/home-ai.json",
+        "transport": "PENDING_APPROVED_RUNTIME",
+        "serial_model_loading": "required"
+      },
+      "embedding_document_policy": {
+        "model": "qwen3-embedding:0.6b",
+        "model_digest": "sha256:ac6da0dfba84a81fdbfbaf330198c33cd77c4cdfc53e8bc50eb581914a15621d",
+        "dimensions": 1024,
+        "require_gpu": true,
+        "num_gpu": 999,
+        "document_prefix": "",
+        "query_prefix_is_not_document_prefix": true,
+        "timeout_seconds": 300,
+        "transport": "PENDING_APPROVED_RUNTIME"
+      },
+      "format_policy": "Complete eligible scan; missing archive hides source but preserves PIF rows, blocks entire submission without truncating manifest; confirmed revocation still wins",
+      "record_schemas_count": 9
+    },
+    "personal": {
+      "project": "knowledge.personal",
+      "refs": {
+        "paperless": "ref:knowledge_personal_paperless_v1",
+        "postgres": "ref:knowledge_personal_postgres_v1",
+        "llm": "ref:knowledge_personal_llm_v1",
+        "embedding": "ref:knowledge_personal_embedding_v1"
+      },
+      "database": "personal_knowledge",
+      "writer_role": "pdkp_personal_pif_writer",
+      "pipeline_revision": 1,
+      "template_canonical_sha256": "75e3cb2b5a30368c2fafce1a0cc0219e9d493c2367ef2fd9a144a4eea235a75d",
+      "dataset_contract_sha256": {
+        "chunks": "21f1bd76f4e185d6cb74b34e95845dad2a3d2b5efa5c881b0ade5f27a1cf48b4",
+        "embeddings": "e29b4f5d69f2742b00b3327571ebf21b5e996d80768b6ce6156d17e5d0b7efbe",
+        "facts": "ae2e5676b44f438fde156910ca786205e57a729a1a85f042bf4786d7292e423a"
+      },
+      "selected_for_compatibility_review_only": [
+        "knowledge.document-prepare@1.1.0",
+        "knowledge.document-ai@1.1.0",
+        "knowledge.document-embeddings@1.1.0"
+      ],
+      "release_directory": "processors/document_ai/releases/1.1.0",
+      "manifests": {
+        "prepare": "bbe4fe5c30e72c8aac6ef73fd317bfa4a08162f7b43c6bbcbbfe6d4c444d4c02",
+        "ai": "645207608bb97fa0a762f26e4f47ed450b6fd98aeedda59fe028fa9984ea06dd",
+        "embeddings": "7496827fcfb2bb1f1458a5fb54eb715084b2c8200a13e14bedc2676e60191598"
+      },
+      "wheel_sha256": "e0f08fcc3b569abf9a309c68a00592bd65c2a92e1335e1758948d67fcd2f2568",
+      "source_refs_materialization": "Only processors[0].with.source_refs is populated from authorized current metadata; revision stays 1 in ephemeral mode",
+      "submission_mode": "ephemeral",
+      "ttl_seconds": 3600,
+      "runner_scopes": [
+        "catalog:read",
+        "runs:read",
+        "runs:write"
+      ],
+      "proposed_verification_identity": {
+        "scopes": [
+          "runs:read",
+          "audit:read"
+        ],
+        "project": "knowledge.personal",
+        "connection_refs": [
+          "ref:knowledge_personal_paperless_v1",
+          "ref:knowledge_personal_postgres_v1",
+          "ref:knowledge_personal_llm_v1",
+          "ref:knowledge_personal_embedding_v1"
+        ],
+        "reason": "Activation requires inference and delivery audit proof",
+        "issued": false,
+        "authorization": "Owner decision required; audit exposes this project, not connection-filtered"
+      },
+      "extraction_provider_policy": {
+        "model": "qwen3:8b",
+        "model_digest": "sha256:500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41",
+        "require_gpu": true,
+        "num_gpu": 999,
+        "context_tokens": 8192,
+        "max_output_tokens": 4096,
+        "timeout_seconds": 1800,
+        "max_records": 256,
+        "response_schema_sha256": "6687d5cf2c4ebbb61a9b9799814614ea11486b325393c53963617b76fddd335d",
+        "instructions_source": "processors/document_ai/releases/1.1.0/document-ai.json",
+        "transport": "PENDING_APPROVED_RUNTIME",
+        "serial_model_loading": "required"
+      },
+      "embedding_document_policy": {
+        "model": "qwen3-embedding:0.6b",
+        "model_digest": "sha256:ac6da0dfba84a81fdbfbaf330198c33cd77c4cdfc53e8bc50eb581914a15621d",
+        "dimensions": 1024,
+        "require_gpu": true,
+        "num_gpu": 999,
+        "document_prefix": "",
+        "query_prefix_is_not_document_prefix": true,
+        "timeout_seconds": 300,
+        "transport": "PENDING_APPROVED_RUNTIME"
+      },
+      "format_policy": "Complete eligible scan; missing archive hides source but preserves PIF rows, blocks entire submission without truncating manifest; confirmed revocation still wins",
+      "record_schemas_count": 3
+    }
+  },
+  "files": {
+    "home.datasets.json": "eb185d3ad69873e8fe476e6aeb0a755ebf39aa776c05d3d2a362a6e7f63eb314",
+    "home.pipeline.json": "a12e50631554ffb9894153e0c2bb858116757343fdc4f2ce685d181476b113a4",
+    "home.sql-metadata.json": "058bdb103998ab718bea010d4a8eb74b45ef2e272935609bb960460c673fa018",
+    "home.ddl-reference.sql": "5c5d2a89931f87dee7117263eae671bc1c8aba04a608540d3120acae8a7106ef",
+    "personal.datasets.json": "ae5f8206ce0d5261427bda1419d0fd2795867bdaeada66845045295147b9c00e",
+    "personal.pipeline.json": "f67ae41300948282798e851b76a62064a867b126aa006bdec354eb1a1ea50678",
+    "personal.sql-metadata.json": "23feb85bffa698f21fe670bbcf3769a7c2c32f0597cc2d6c6384aad5d27af5d4",
+    "personal.ddl-reference.sql": "3a796cfe79c7aeef38245508eff418089f231ff74dd4e8b57d5987b838a1059b"
+  }
+}

@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily Personal Knowledge backup and operation checks
+
+[Timer]
+OnCalendar=*-*-* 03:15:00
+RandomizedDelaySec=5m
+AccuracySec=1m
+Persistent=true
+Unit=pdkp-backup.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,61 @@
+name: pdkp-inference
+x-safe: &safe
+  image: ${KNOWLEDGE_INFERENCE_IMAGE:?reviewed local image required}
+  pull_policy: never
+  restart: unless-stopped
+  init: true
+  user: '1000:1000'
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: '3'}
+services:
+  ollama:
+    <<: *safe
+    entrypoint: [python, -m, knowledge.inference_runtime]
+    network_mode: none
+    gpus: all
+    pids_limit: 512
+    mem_limit: 12g
+    tmpfs: ['/tmp:rw,nosuid,size=2g']
+    environment:
+      HOME: /tmp
+      OLLAMA_HOST: 127.0.0.1:11434
+      OLLAMA_MODELS: /models
+      OLLAMA_NO_CLOUD: 'true'
+      OLLAMA_DEBUG: 'false'
+      OLLAMA_NOPRUNE: 'true'
+      OLLAMA_MAX_LOADED_MODELS: '1'
+      OLLAMA_NUM_PARALLEL: '1'
+      OLLAMA_KEEP_ALIVE: 30s
+    volumes:
+      - ../local/production/inference/ipc:/ipc:rw
+      - ../local/production/inference/models:/models:ro
+      - ${OLLAMA_BLOBS_DIR:?existing verified weights required}:/models/blobs:ro
+      - ${OLLAMA_RUNTIME_DIR:?verified local runtime required}/bin/ollama:/usr/local/bin/ollama:ro
+      - ${OLLAMA_RUNTIME_DIR}/lib/ollama:/usr/local/lib/ollama:ro
+    healthcheck:
+      test: [CMD, python, -m, knowledge.inference_runtime, --health]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+  relay:
+    <<: *safe
+    entrypoint: [python, -m, knowledge.inference_relay]
+    network_mode: host
+    pids_limit: 128
+    mem_limit: 512m
+    tmpfs: ['/tmp:rw,noexec,nosuid,size=128m']
+    depends_on:
+      ollama: {condition: service_healthy}
+    volumes:
+      - ../local/production/inference/ipc:/ipc:ro
+      - ../local/production/inference/evidence:/evidence:rw
+    healthcheck:
+      test: [CMD, python, -c, "import httpx; r=httpx.get('http://127.0.0.1:11435/api/version',timeout=3,trust_env=False); r.raise_for_status()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

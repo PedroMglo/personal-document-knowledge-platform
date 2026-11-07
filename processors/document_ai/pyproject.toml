@@ -1,0 +1,12 @@
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+[project]
+name = "pdkp-document-processors"
+version = "1.1.1"
+[project.entry-points."pif.processors"]
+"knowledge.document-prepare" = "pif_document_ai:Prepare"
+"knowledge.document-ai" = "pif_document_ai:Extract"
+"knowledge.document-embeddings" = "pif_document_ai:Embeddings"
+[tool.setuptools.packages.find]
+include = ["pif_document_ai*"]

@@ -1,0 +1,11 @@
+# Build context must contain ONLY the reviewed language data/copyright files.
+# No documents, credentials or runtime directories are sent to the builder.
+ARG PAPERLESS_BASE_IMAGE=paperlessngx/paperless-ngx:3.4.0@sha256:7c1d98afd200def9e2bad3a377d30829e8d486554b3c818995af5860114ea17f
+FROM ${PAPERLESS_BASE_IMAGE}
+USER root
+ARG POR_SHA256
+COPY por.traineddata /usr/share/tesseract-ocr/5/tessdata/por.traineddata
+COPY por.copyright /usr/share/doc/pdkp-ocr-por/copyright
+RUN python -c "import hashlib,os,pathlib,subprocess; p=pathlib.Path('/usr/share/tesseract-ocr/5/tessdata/por.traineddata'); assert hashlib.sha256(p.read_bytes()).hexdigest()==os.environ['POR_SHA256']; assert 'por' in subprocess.check_output(['tesseract','--list-langs'],text=True).splitlines()"
+ENV PAPERLESS_OCR_LANGUAGES=""
+USER paperless

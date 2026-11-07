@@ -1,0 +1,126 @@
+digraph platform {
+  graph [rankdir=TB, bgcolor="#ffffff", fontname="DejaVu Sans", fontsize=21,
+    label="Personal Document & Knowledge Platform\nArquivo único, domínios independentes e IA exclusivamente local",
+    labelloc=t, pad=0.4, nodesep=0.35, ranksep=0.8, compound=true, newrank=true];
+  node [shape=box, style="rounded,filled", fillcolor="#ffffff", color="#8494a8",
+    fontname="DejaVu Sans", fontsize=12, fontcolor="#14243b", margin="0.18,0.14", penwidth=1.2];
+  edge [fontname="DejaVu Sans", fontsize=10, color="#64748b", fontcolor="#334155", arrowsize=0.7];
+
+  subgraph cluster_people {
+    label="Pessoas e agentes"; fontsize=16; color="#e2e8f0"; style="rounded";
+    person [label="Pessoa\nimportar, organizar, consultar e rever", fillcolor="#eef2ff"];
+    portal [label="Portal Knowledge / cliente diário\nPesquisa, fontes, propostas e estado", fillcolor="#eef2ff"];
+    agent [label="Agentes independentes / futuros Pets\nIdentidade e domínios autorizados", fillcolor="#eef2ff"];
+    tailnet [label="Tailscale Serve / HTTPS privado\n8444 Paperless · 8445 API · 8446 MCP\nSem Funnel", style="rounded,filled,dashed", color="#c08424", fillcolor="#fff8e6"];
+    {rank=same; person; portal; agent; tailnet;}
+  }
+
+  subgraph cluster_archive {
+    label="1 · Paperless-ngx — arquivo documental central"; fontsize=16; color="#86b6db"; style="rounded,filled"; fillcolor="#f2f8ff";
+    paperless [label="UI e API Paperless\nLogin, proprietário, permissões por objeto\nEtiquetas, tipos e versões"];
+    broker [label="Valkey\nFila de tarefas Paperless\nSem porta publicada"];
+    ocr [label="Workers de OCR locais\nTesseract por+eng / OCRmyPDF\nExtração de texto e PDF arquivado"];
+    media [label="Volumes persistentes\nOriginais + arquivos OCR + dados\nOs ficheiros pessoais de origem não são consumidos", shape=cylinder];
+    paperless -> broker [label="tarefas", color="#2563eb"];
+    broker -> ocr [color="#2563eb"];
+    ocr -> media [label="arquivo", color="#2563eb"];
+    paperless -> media [label="originais / versões", color="#2563eb"];
+  }
+
+  subgraph cluster_knowledge_control {
+    label="2 · Knowledge — política e coordenação"; fontsize=16; color="#a5a0d4"; style="rounded,filled"; fillcolor="#f7f5ff";
+    config [label="Configuração declarativa\nDomínio, adaptador, modelo e perfil\nOwners, etiquetas, escopos e binding PIF"];
+    reconciler [label="Reconciler / SDK oficial\nEnumeração completa e opt-in\nManifesto, revisão, idempotência e run_id"];
+    activation [label="Gate de ativação Knowledge\nRun + auditoria IA/GPU + recibos por fonte\nSQL, dimensões, evidência e fonte atual"];
+    config -> reconciler;
+    reconciler -> activation [label="acompanha a execução"];
+  }
+
+  subgraph cluster_pif {
+    label="3 · PIF — projeto separado, motor oficial"; fontsize=16; color="#98b5d0"; style="rounded,filled"; fillcolor="#f3f7fb";
+    pif_api [label="API PIF autenticada\nPlan de run / submit efémero / status / audit\nRefs e releases aprovadas"];
+    worker [label="Worker PIF por documento\nConector Paperless + páginas verificadas\nScan completo, revisões e ACL revalidadas"];
+    processors [label="Processors de domínio Knowledge\nPreparação → extração → projeção vetorial\nSandbox, JSON Schema e evidência literal"];
+    router [label="PIF Data Router\nTyped Outputs → contratos de destino\nEscrita por fonte, recibos e fencing\nO LLM nunca escolhe SQL/base/tabela"];
+    pif_state [label="Controlo e datasets privados PIF\nRegistry, fila, scans, resultados congelados\nRetry/recovery sem repetir IA já congelada\nProdução: ingestion_control / PostgreSQL5432", shape=cylinder];
+    pif_api -> worker [label="fila durável", color="#2563eb"];
+    worker -> processors [label="unidade documental", color="#2563eb"];
+    processors -> router [label="saídas tipadas validadas", color="#2563eb"];
+    worker -> pif_state [label="journal / resultados", dir=both];
+  }
+
+  subgraph cluster_ai {
+    label="4 · Inferência local — perfis AI"; fontsize=16; color="#80b89c"; style="rounded,filled"; fillcolor="#f0faf4";
+    ai_guard [label="Gateway local + guards\nModelo/digest fixado, GPU antes/depois\nSem pull durante jobs ou fallback cloud"];
+    llm [label="LLM local · Qwen3 8B\nInterpretação / JSON estruturado\nGeração de respostas com fontes", fillcolor="#e2f5e9"];
+    embedding [label="Embeddings locais · Qwen3 0.6B\nVetores de documentos e perguntas\nPerfil de 1024 dimensões", fillcolor="#e2f5e9"];
+    ai_guard -> llm [color="#2563eb"];
+    ai_guard -> embedding [color="#2563eb"];
+    ai_note [label="Runtime de produção: backend sem rede\nPesos read-only; canal Unix / relay loopback\nGPU obrigatória nos modelos Ollama", shape=note, fillcolor="#ffffff"];
+    {rank=same; llm; embedding; ai_note;}
+  }
+
+  subgraph cluster_pg {
+    label="5 · Instância PostgreSQL existente — bases e roles independentes"; fontsize=16; color="#94a3b8"; style="rounded,filled"; fillcolor="#f8fafc";
+    paperless_db [label="paperless\nBase interna do arquivo\nTexto OCR, metadados, versões e ACL", shape=cylinder];
+    control_db [label="knowledge_control\nCatálogo e políticas de domínios\nRotas, sync_runs, dispatches e auditoria\nSem arquivo de PDFs", shape=cylinder];
+    home_db [label="home_knowledge · adaptador home\ncore: divisões, equipamentos, materiais\nentidades propostas ≠ inventário confirmado\ndocuments / search / ingestion / audit\nViews por divisão sobre dados canónicos", shape=cylinder];
+    generic_db [label="Base de domínio · adaptador generic\nFactos documentais e revisão\nsources / chunks / pgvector / auditoria\nIndependente da casa", shape=cylinder];
+    future_db [label="Outro domínio autorizado\nBase, roles, adaptador e migrações\nMesmo arquivo, API e motor\nExtensão por configuração / pacote aprovado", shape=cylinder, style="filled,dashed", color="#c08424", fillcolor="#fff8e6"];
+    {rank=same; paperless_db; control_db; home_db; generic_db; future_db;}
+  }
+
+  subgraph cluster_read {
+    label="6 · Consulta autorizada e revisão humana"; fontsize=16; color="#77b89d"; style="rounded,filled"; fillcolor="#f3faf6";
+    mcp [label="MCP · HTTP / stdio\n9 ferramentas de leitura\nBearer; sem credenciais PostgreSQL"];
+    api [label="Knowledge API REST v1\nIdentidade, domínio e escopos\nPortal, agentes e administração autorizada"];
+    acl [label="Permissões antes do conteúdo\nDomínio ativo + rota + fonte atual\nACL live Paperless, revisão e fingerprint"];
+    search [label="Pesquisa e recuperação\nFTS português + cosseno pgvector\nFusão RRF apenas em fontes autorizadas"];
+    rag [label="RAG opcional\nExcertos e IDs de evidência autorizados\nResposta local + citações verificadas\nNova verificação de fonte após inferência"];
+    review [label="Pessoa com escopo de revisão\nPropostas, conflitos e decisões auditadas\nConfirmação documental ≠ confirmação física"];
+    mcp -> api [label="identidade do agente", color="#16805a"];
+    api -> acl [color="#16805a"];
+    acl -> search [label="IDs/revisões permitidos", color="#16805a"];
+    search -> rag [label="se pedir uma resposta", color="#16805a"];
+    api -> review [label="operação autorizada"];
+  }
+
+  backup [label="Backup e restauro\nSQL + volumes Paperless + configuração protegida\nControlo/datasets PIF e artefactos pinned\nCifra, manifesto e restauro em destinos novos\nSanDisk + agenda03:15 ativos; chave guardada no cofre", shape=folder, fillcolor="#f8fafc"];
+  legend [label="LEGENDA\nAzul: processamento documental · Verde: consulta\nCinzento: controlo / persistência / backup\nOuro tracejado: fronteira privada ou domínio futuro\nNomes lógicos: as provas privadas usam bases QA isoladas", shape=note, fillcolor="#fffef7"];
+
+  person -> paperless [label="importar / classificar / rever", color="#2563eb"];
+  person -> portal [label="consultar"];
+  portal -> api [color="#16805a"];
+  agent -> mcp [color="#16805a"];
+  tailnet -> paperless [style=dashed, color="#c08424", label="HTTPS + login", constraint=false];
+  tailnet -> api [style=dashed, color="#c08424", label="HTTPS + Bearer", constraint=false];
+  tailnet -> mcp [style=dashed, color="#c08424", constraint=false];
+  paperless -> paperless_db;
+  reconciler -> paperless [label="ler metadados / verificar política", constraint=false];
+  reconciler -> control_db [label="registo durável"];
+  reconciler -> pif_api [label="manifesto + refs aprovadas", color="#2563eb"];
+  worker -> paperless [label="API de fonte read-only", color="#2563eb", constraint=false];
+  processors -> ai_guard [label="providers mediados pela PIF", color="#2563eb"];
+  router -> home_db [label="destinos tipados", color="#2563eb"];
+  router -> generic_db [label="destinos tipados", color="#2563eb"];
+  router -> future_db [style=dashed, color="#c08424"];
+  pif_api -> activation [label="estado + auditoria", constraint=false];
+  activation -> home_db [label="verificar / ativar"];
+  activation -> generic_db [label="verificar / ativar"];
+  activation -> control_db [label="estado da rota"];
+  acl -> paperless [label="ACL/revisão live", constraint=false];
+  acl -> control_db [label="catálogo / rota", color="#16805a"];
+  search -> home_db [label="leitura filtrada", color="#16805a"];
+  search -> generic_db [label="leitura filtrada", color="#16805a"];
+  rag -> ai_guard [label="pergunta + evidência", color="#16805a", constraint=false];
+  search -> ai_guard [label="embedding da pergunta", color="#16805a", constraint=false];
+  rag -> api [label="resposta + fontes", color="#16805a", constraint=false];
+  search -> api [label="resultados + fontes", color="#16805a", constraint=false];
+  review -> home_db [label="decisão / inventário"];
+  review -> generic_db [label="decisão documental"];
+  media -> backup [style=dotted];
+  control_db -> backup [label="todas as bases", style=dotted];
+  pif_state -> backup [style=dotted];
+  config -> backup [style=dotted, constraint=false];
+  backup -> legend [style=invis];
+}

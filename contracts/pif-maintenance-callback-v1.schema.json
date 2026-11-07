@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Approved local coordinated-backup callback, version1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["api_version", "callback_ref", "entrypoint", "sha256", "cwd", "timeout_seconds"],
+  "properties": {
+    "api_version": {"const": "pif/backup-callback/v1"},
+    "callback_ref": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}@[1-9][0-9]{0,8}$"},
+    "entrypoint": {"type": "string", "minLength": 2, "maxLength": 4096, "pattern": "^/"},
+    "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "cwd": {"type": "string", "minLength": 2, "maxLength": 4096, "pattern": "^/"},
+    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 14400}
+  }
+}

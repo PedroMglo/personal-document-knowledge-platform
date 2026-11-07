@@ -1,0 +1,59 @@
+{
+  "kind": "pif-onboarding-metadata-transport-delta",
+  "version": 3,
+  "status": "PREPARED_NOT_DEPLOYED_NOT_AUTHORIZED",
+  "authorization_granted": false,
+  "preserved_v2_manifest_sha256": "e3ead7ca6d99c6d0caf496d2222dbb13727dbbc7890f5b945295e613bbf3704c",
+  "preserved_v2_files_sha256": {
+    "home.datasets.json": "eb185d3ad69873e8fe476e6aeb0a755ebf39aa776c05d3d2a362a6e7f63eb314",
+    "home.pipeline.json": "a12e50631554ffb9894153e0c2bb858116757343fdc4f2ce685d181476b113a4",
+    "home.sql-metadata.json": "058bdb103998ab718bea010d4a8eb74b45ef2e272935609bb960460c673fa018",
+    "home.ddl-reference.sql": "5c5d2a89931f87dee7117263eae671bc1c8aba04a608540d3120acae8a7106ef",
+    "personal.datasets.json": "ae5f8206ce0d5261427bda1419d0fd2795867bdaeada66845045295147b9c00e",
+    "personal.pipeline.json": "f67ae41300948282798e851b76a62064a867b126aa006bdec354eb1a1ea50678",
+    "personal.sql-metadata.json": "23feb85bffa698f21fe670bbcf3769a7c2c32f0597cc2d6c6384aad5d27af5d4",
+    "personal.ddl-reference.sql": "3a796cfe79c7aeef38245508eff418089f231ff74dd4e8b57d5987b838a1059b"
+  },
+  "preserved_v2_consumer_receipt_sha256": "bf93790b884eb9ad982e49d72634e0248ae3e6a9b943f3334c3d41e616b3f6e7",
+  "changed_consumer_source": "src/knowledge/paperless.py",
+  "sources_sha256": {
+    "src/knowledge/pif_sync.py": "d4cc14c1bed1e5514093ec73946e66d4dd1613aec733a27e97042dc9ca3130f7",
+    "src/knowledge/pif_templates.py": "e08c407891207e204d254f94ca4d64ef9d9acbe87907f7aad9ea78c4bdc8e0c8",
+    "src/knowledge/paperless.py": "95294204d43a03caae291b0c7045e35d0aefa5642ee99d3c16e6e9231d4c2bf0",
+    "tests/test_pif_onboarding.py": "852e0e4ef6cf268e787049db293be5dde0719bede37c199318db1aaea87c80fc",
+    "tests/test_paperless_metadata.py": "7c6671fb67c7eaceae072c242099ad68cc71f063b49a5a5024430b40255d2228"
+  },
+  "unit_receipt": {
+    "file": "validation/pif-onboarding-v3-metadata.json",
+    "sha256": "7e9857a0c370f000d7b6ff674e658c169885582bb55125ef433df22d60a41db6"
+  },
+  "metadata_contract": {
+    "detail_path": "api/documents/{document_id}/",
+    "metadata_path": "api/documents/{document_id}/metadata/",
+    "method": "GET",
+    "api_version": "10",
+    "origin_and_token": "same authenticated client; no redirects or proxy environment",
+    "merged_field": "has_archive_version",
+    "required_type": "boolean",
+    "metadata_denial_or_missing_or_invalid": "SourceUnavailable; never absent document or archive-pending",
+    "detail_403_or_404": "existing no-document behavior; metadata not requested",
+    "request_budget_delta": "one additional GET per visible get_document call"
+  },
+  "audit_window_gate": {
+    "status": "OPEN",
+    "project_latest_events_limit": 100,
+    "pilot_event_budget_certified": false,
+    "proof_must_remain_complete": true,
+    "automatic_scope_or_limit_changes": false
+  },
+  "runtime_and_authorization_gates": [
+    "P1",
+    "P2",
+    "P3",
+    "caller",
+    "permanent runtime transport",
+    "secret references and rotation",
+    "coordinated encrypted backup"
+  ],
+  "real_services_sql_models_used": false
+}

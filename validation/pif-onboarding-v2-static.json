@@ -1,0 +1,14 @@
+{
+  "status": "PASS",
+  "kind": "static-contract-review-only",
+  "manifest_sha256": "e3ead7ca6d99c6d0caf496d2222dbb13727dbbc7890f5b945295e613bbf3704c",
+  "pipeline_schema_sha256": "5d5924461ac7eb3e4fff70f0f5bf69cd2edcf775734dc969beba28647ec7618f",
+  "pipelines": 2,
+  "record_schemas": 12,
+  "target_mappings": 12,
+  "processor_arguments": 6,
+  "private_inputs_read": false,
+  "runtime_compatibility": "NOT_RUN",
+  "production_applied": false,
+  "network_sql_or_inference_executed": false
+}

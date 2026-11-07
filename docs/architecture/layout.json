@@ -1,0 +1,433 @@
+{
+  "width": 1800,
+  "height": 2100,
+  "title": "Personal Document & Knowledge Platform",
+  "subtitle": "Um arquivo documental • vários domínios de conhecimento • IA exclusivamente local",
+  "status": "Produção operacional: arquivo, API/MCP, PIF e IA local GPU. Backups e rotação ativos; extração sujeita a revisão.",
+  "cards": [
+    {
+      "x": 40,
+      "y": 205,
+      "w": 548,
+      "h": 150,
+      "color": "#4264a5",
+      "title": "Documentos de qualquer assunto",
+      "body": [
+        "Manuais, garantias, faturas, projetos e documentos pessoais nos formatos suportados.",
+        "Entrada pelo Paperless: upload ou cópias temporárias."
+      ]
+    },
+    {
+      "x": 628,
+      "y": 205,
+      "w": 548,
+      "h": 150,
+      "color": "#7356ac",
+      "title": "Pessoa e operador",
+      "body": [
+        "Classificar, escolher permissões e autorizar o domínio.",
+        "Rever propostas e gerir o inventário quando necessário."
+      ]
+    },
+    {
+      "x": 1216,
+      "y": 205,
+      "w": 548,
+      "h": 150,
+      "color": "#17805d",
+      "title": "Aplicações e agentes",
+      "body": [
+        "Portal Knowledge, cliente diário e agentes independentes.",
+        "Consultam pelo percurso 6, com identidade própria."
+      ]
+    },
+    {
+      "x": 40,
+      "y": 430,
+      "w": 548,
+      "h": 365,
+      "color": "#2563a9",
+      "kicker": "1 · ARQUIVO ÚNICO",
+      "title": "Paperless-ngx",
+      "body": [
+        "UI e API com login, proprietário e permissões por documento.",
+        "Classificação: etiquetas, tipo, correspondente, datas e campos personalizados.",
+        "Valkey organiza tarefas; workers locais fazem OCR português e extração de texto.",
+        "Volumes persistentes guardam originais, versões, arquivos OCR e dados. IA nativa desativada."
+      ]
+    },
+    {
+      "x": 628,
+      "y": 430,
+      "w": 548,
+      "h": 365,
+      "color": "#7356ac",
+      "kicker": "2 · POLÍTICA E COORDENAÇÃO",
+      "title": "Knowledge Control + reconciler",
+      "body": [
+        "Configuração declarativa: domínio, adaptador, modelo, owners, etiquetas e binding PIF.",
+        "Enumera fontes autorizadas e submete pipelines efémeras pelo SDK oficial. Credenciais por papel, RO e rotação PIF.",
+        "Acompanha run_id, revisões e idempotência. Não executa um segundo motor de ingestão.",
+        "Ativa conhecimento após verificar auditoria IA/GPU, recibos, SQL, evidência e fonte atual."
+      ]
+    },
+    {
+      "x": 1216,
+      "y": 430,
+      "w": 548,
+      "h": 365,
+      "color": "#3c6a91",
+      "kicker": "3 · MOTOR EXTERNO OFICIAL",
+      "title": "PIF — projeto separado",
+      "body": [
+        "API autenticada, registry e releases aprovadas. Worker lê um documento de cada vez.",
+        "Processors Knowledge preparam texto, invocam IA local e validam JSON e evidência para produzir Typed Outputs.",
+        "Data Router resolve destinos aprovados e escreve com recibos e fencing por fonte.",
+        "PostgreSQL/mTLS de produção, datasets congelados e auditoria completa por run. Submissão efémera via SDK oficial."
+      ]
+    },
+    {
+      "x": 40,
+      "y": 925,
+      "w": 1136,
+      "h": 405,
+      "color": "#476078",
+      "kicker": "5 · PERSISTÊNCIA",
+      "title": "A mesma instância PostgreSQL existente",
+      "body": [],
+      "children": [
+        {
+          "x": 22,
+          "y": 94,
+          "w": 532,
+          "h": 112,
+          "title": "paperless",
+          "body": [
+            "Base interna: texto OCR, metadados, versões e ACL.",
+            "Os ficheiros do arquivo permanecem nos volumes Paperless."
+          ]
+        },
+        {
+          "x": 580,
+          "y": 94,
+          "w": 532,
+          "h": 112,
+          "title": "knowledge_control",
+          "body": [
+            "Catálogo, políticas, rotas, sincronizações e dispatches.",
+            "Referências e estado; não é outro arquivo de PDFs."
+          ]
+        },
+        {
+          "x": 22,
+          "y": 226,
+          "w": 532,
+          "h": 112,
+          "title": "home_knowledge · adaptador home",
+          "body": [
+            "Inventário canónico + entidades documentais propostas.",
+            "sources, chunks, pgvector e views filtradas por divisão."
+          ]
+        },
+        {
+          "x": 580,
+          "y": 226,
+          "w": 532,
+          "h": 112,
+          "title": "Domínio generic ou adaptador autorizado",
+          "body": [
+            "Factos documentais, propostas, chunks, vetores e revisão.",
+            "DB, roles e migrações independentes; qualquer tema."
+          ]
+        }
+      ],
+      "footer": "Nomes lógicos. As provas privadas usam bases QA isoladas. Sem FKs entre bases; IDs Paperless mantêm a proveniência."
+    },
+    {
+      "x": 1216,
+      "y": 925,
+      "w": 548,
+      "h": 405,
+      "color": "#17805d",
+      "kicker": "4 · INFERÊNCIA DOS PERFIS AI",
+      "title": "Modelos locais na GPU",
+      "body": [
+        "Gateway local verifica modelo, digest e GPU antes e depois das chamadas. Sem fallback cloud.",
+        "Qwen3 8B: interpretação, JSON estruturado e respostas com fontes.",
+        "Qwen3 Embedding 0.6B: vetores de 1024 dimensões para documentos e perguntas.",
+        "Runtime de produção: backend sem rede, pesos read-only e canal Unix/relay loopback.",
+        "O LLM interpreta. Não escolhe SQL, bases, schemas ou tabelas."
+      ]
+    },
+    {
+      "x": 40,
+      "y": 1440,
+      "w": 1724,
+      "h": 320,
+      "color": "#17805d",
+      "kicker": "6 · CONSULTA E RESPOSTAS",
+      "title": "Portal / cliente / MCP — Knowledge API — conhecimento autorizado",
+      "body": [],
+      "steps": [
+        {
+          "title": "Identidade",
+          "body": [
+            "REST v1 e MCP HTTP/stdio.",
+            "Bearer, domínio e escopos.",
+            "Agentes sem passwords PostgreSQL."
+          ]
+        },
+        {
+          "title": "Fonte atual",
+          "body": [
+            "Catálogo e rota ativos.",
+            "ACL live no Paperless.",
+            "Revisão/fingerprint verificados antes de recuperar conteúdo."
+          ]
+        },
+        {
+          "title": "Recuperação",
+          "body": [
+            "FTS português + cosseno pgvector.",
+            "Fusão híbrida RRF.",
+            "Só fontes autorizadas entram no ranking."
+          ]
+        },
+        {
+          "title": "RAG opcional",
+          "body": [
+            "Pergunta e evidência para o LLM local.",
+            "Modelo escolhe IDs de evidência.",
+            "Servidor verifica as citações."
+          ]
+        },
+        {
+          "title": "Resposta",
+          "body": [
+            "Excerto, documento, página e revisão.",
+            "ACL novamente verificada.",
+            "Documentado, conflito ou desconhecido."
+          ]
+        }
+      ],
+      "footer": "Uma pesquisa devolve fontes; só um pedido de resposta chama o LLM de geração. A revisão humana usa operações próprias da API."
+    },
+    {
+      "x": 40,
+      "y": 1830,
+      "w": 548,
+      "h": 220,
+      "color": "#476078",
+      "kicker": "7 · RECUPERAÇÃO",
+      "title": "Backups e restauro",
+      "body": [
+        "SQL, volumes Paperless, configuração e checkpoint PIF: backup diário cifrado.",
+        "SanDisk e restauro verificados. Chave de produção guardada pelo proprietário."
+      ]
+    },
+    {
+      "x": 628,
+      "y": 1830,
+      "w": 548,
+      "h": 220,
+      "color": "#7356ac",
+      "kicker": "EVIDÊNCIA E REVISÃO",
+      "title": "Propostas e factos",
+      "body": [
+        "Fonte, página, quote, modelo e run acompanham os resultados.",
+        "Confirmação documental não prova instalação física. Inventário humano e revisão são separados da extração."
+      ]
+    },
+    {
+      "x": 1216,
+      "y": 1830,
+      "w": 548,
+      "h": 220,
+      "color": "#a87514",
+      "kicker": "ACESSO PRIVADO APLICADO",
+      "title": "Tailscale Serve + HTTPS",
+      "body": [
+        "Sem Funnel. Paperless mantém login; API/MCP mantêm Bearer.",
+        "PostgreSQL, Valkey e workers não são publicados. Integração IAM futura não é dependência."
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "points": [
+        [
+          314,
+          355
+        ],
+        [
+          314,
+          430
+        ]
+      ],
+      "color": "#2563a9"
+    },
+    {
+      "points": [
+        [
+          902,
+          355
+        ],
+        [
+          902,
+          430
+        ]
+      ],
+      "color": "#7356ac"
+    },
+    {
+      "points": [
+        [
+          588,
+          610
+        ],
+        [
+          628,
+          610
+        ]
+      ],
+      "color": "#2563a9"
+    },
+    {
+      "points": [
+        [
+          1176,
+          610
+        ],
+        [
+          1216,
+          610
+        ]
+      ],
+      "color": "#2563a9"
+    },
+    {
+      "points": [
+        [
+          314,
+          795
+        ],
+        [
+          314,
+          925
+        ]
+      ],
+      "color": "#476078",
+      "label": "metadados / OCR",
+      "label_at": [
+        325,
+        860
+      ]
+    },
+    {
+      "points": [
+        [
+          760,
+          795
+        ],
+        [
+          760,
+          925
+        ]
+      ],
+      "color": "#7356ac",
+      "label": "estado / verificação SQL",
+      "label_at": [
+        770,
+        845
+      ]
+    },
+    {
+      "points": [
+        [
+          1280,
+          795
+        ],
+        [
+          1280,
+          875
+        ],
+        [
+          1050,
+          875
+        ],
+        [
+          1050,
+          925
+        ]
+      ],
+      "color": "#2563a9",
+      "label": "Typed Outputs / contratos",
+      "label_at": [
+        965,
+        825
+      ]
+    },
+    {
+      "points": [
+        [
+          1490,
+          795
+        ],
+        [
+          1490,
+          925
+        ]
+      ],
+      "color": "#17805d",
+      "label": "providers locais",
+      "label_at": [
+        1505,
+        860
+      ]
+    },
+    {
+      "points": [
+        [
+          600,
+          1440
+        ],
+        [
+          600,
+          1330
+        ]
+      ],
+      "color": "#17805d",
+      "label": "leitura autorizada",
+      "label_at": [
+        620,
+        1390
+      ]
+    },
+    {
+      "points": [
+        [
+          1490,
+          1330
+        ],
+        [
+          1490,
+          1390
+        ],
+        [
+          1240,
+          1390
+        ],
+        [
+          1240,
+          1534
+        ]
+      ],
+      "color": "#17805d",
+      "label": "geração local opcional",
+      "label_at": [
+        1370,
+        1370
+      ]
+    }
+  ]
+}

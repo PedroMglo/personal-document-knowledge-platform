@@ -1,0 +1,8 @@
+{
+  "api_version": "pdkp/release-gates/v1",
+  "stable_release_approved": false,
+  "status": "BLOCKED_PENDING_LONG_WORKLOAD_SUPPORT",
+  "reason": "Full 83-page final-runtime run exceeded the 1800-second LLM batch budget and was cancelled after automatic retries. Owner requested configurable 10800-second support and safe recovery in PIF.",
+  "incident": "docs/incidents/KNOWLEDGE-AI-BUDGET-009.md",
+  "private_documents_or_credentials_included": false
+}

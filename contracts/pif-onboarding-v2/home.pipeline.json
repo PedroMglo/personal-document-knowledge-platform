@@ -1,0 +1,264 @@
+{
+  "api_version": "pif/pipeline/v2",
+  "kind": "pipeline",
+  "project_id": "knowledge.home",
+  "pipeline_id": "document-index-v1",
+  "revision": 1,
+  "source": {
+    "type": "paperless",
+    "connection_ref": "ref:knowledge_home_paperless_v1"
+  },
+  "execution": {
+    "profile": "source",
+    "units_per_claim": 1
+  },
+  "reprocessing": "snapshot",
+  "policy": {
+    "default": "deny",
+    "classification_scopes": [
+      "technical"
+    ],
+    "source_selectors": {
+      "all": true
+    }
+  },
+  "processors": [
+    {
+      "use": "knowledge.home-prepare@1.1.0",
+      "with": {
+        "source_refs": {},
+        "single_page_only": false,
+        "chunk_size": 1600
+      }
+    },
+    {
+      "use": "knowledge.home-ai@1.1.0",
+      "with": {
+        "provider_ref": "ref:knowledge_home_llm_v1",
+        "field": "content"
+      }
+    },
+    {
+      "use": "knowledge.home-embeddings@1.1.0",
+      "with": {
+        "provider_ref": "ref:knowledge_home_embedding_v1",
+        "field": "content"
+      }
+    }
+  ],
+  "targets": [
+    {
+      "id": "chunks",
+      "connection_ref": "ref:knowledge_home_postgres_v1",
+      "dataset_ref": "home.chunks",
+      "mode": "upsert",
+      "mapping": {
+        "id": "id",
+        "source_id": "document_source_id",
+        "chunk_no": "chunk_no",
+        "page_no": "page_no",
+        "content": "content",
+        "content_hash": "content_hash"
+      },
+      "record_types": [
+        "home.chunk.v1"
+      ]
+    },
+    {
+      "id": "embeddings",
+      "connection_ref": "ref:knowledge_home_postgres_v1",
+      "dataset_ref": "home.embeddings",
+      "mode": "upsert",
+      "mapping": {
+        "chunk_id": "chunk_id",
+        "model_key": "model_key",
+        "embedding": "embedding"
+      },
+      "record_types": [
+        "home.embedding.v1"
+      ]
+    },
+    {
+      "id": "room",
+      "connection_ref": "ref:knowledge_home_postgres_v1",
+      "dataset_ref": "home.room",
+      "mode": "upsert",
+      "mapping": {
+        "record_type": "record_type",
+        "entity_id": "entity_id",
+        "source_hash": "source_hash",
+        "paperless_document_id": "paperless_document_id",
+        "physical_page": "physical_page",
+        "evidence_quote": "evidence_quote",
+        "evidence_start": "evidence_start",
+        "evidence_end": "evidence_end",
+        "validation_state": "validation_state",
+        "documentary_status": "documentary_status",
+        "extraction_run_id": "extraction_run_id",
+        "model_revision": "model_revision",
+        "payload": "payload",
+        "source_id": "document_source_id",
+        "source_revision": "document_fingerprint"
+      },
+      "record_types": [
+        "home.room.v1"
+      ]
+    },
+    {
+      "id": "material",
+      "connection_ref": "ref:knowledge_home_postgres_v1",
+      "dataset_ref": "home.material",
+      "mode": "upsert",
+      "mapping": {
+        "record_type": "record_type",
+        "entity_id": "entity_id",
+        "source_hash": "source_hash",
+        "paperless_document_id": "paperless_document_id",
+        "physical_page": "physical_page",
+        "evidence_quote": "evidence_quote",
+        "evidence_start": "evidence_start",
+        "evidence_end": "evidence_end",
+        "validation_state": "validation_state",
+        "documentary_status": "documentary_status",
+        "extraction_run_id": "extraction_run_id",
+        "model_revision": "model_revision",
+        "payload": "payload",
+        "source_id": "document_source_id",
+        "source_revision": "document_fingerprint"
+      },
+      "record_types": [
+        "home.material.v1"
+      ]
+    },
+    {
+      "id": "equipment",
+      "connection_ref": "ref:knowledge_home_postgres_v1",
+      "dataset_ref": "home.equipment",
+      "mode": "upsert",
+      "mapping": {
+        "record_type": "record_type",
+        "entity_id": "entity_id",
+        "source_hash": "source_hash",
+        "paperless_document_id": "paperless_document_id",
+        "physical_page": "physical_page",
+        "evidence_quote": "evidence_quote",
+        "evidence_start": "evidence_start",
+        "evidence_end": "evidence_end",
+        "validation_state": "validation_state",
+        "documentary_status": "documentary_status",
+        "extraction_run_id": "extraction_run_id",
+        "model_revision": "model_revision",
+        "payload": "payload",
+        "source_id": "document_source_id",
+        "source_revision": "document_fingerprint"
+      },
+      "record_types": [
+        "home.equipment.v1"
+      ]
+    },
+    {
+      "id": "energy",
+      "connection_ref": "ref:knowledge_home_postgres_v1",
+      "dataset_ref": "home.energy",
+      "mode": "upsert",
+      "mapping": {
+        "record_type": "record_type",
+        "entity_id": "entity_id",
+        "source_hash": "source_hash",
+        "paperless_document_id": "paperless_document_id",
+        "physical_page": "physical_page",
+        "evidence_quote": "evidence_quote",
+        "evidence_start": "evidence_start",
+        "evidence_end": "evidence_end",
+        "validation_state": "validation_state",
+        "documentary_status": "documentary_status",
+        "extraction_run_id": "extraction_run_id",
+        "model_revision": "model_revision",
+        "payload": "payload",
+        "source_id": "document_source_id",
+        "source_revision": "document_fingerprint"
+      },
+      "record_types": [
+        "home.energy.v1"
+      ]
+    },
+    {
+      "id": "maintenance",
+      "connection_ref": "ref:knowledge_home_postgres_v1",
+      "dataset_ref": "home.maintenance",
+      "mode": "upsert",
+      "mapping": {
+        "record_type": "record_type",
+        "entity_id": "entity_id",
+        "source_hash": "source_hash",
+        "paperless_document_id": "paperless_document_id",
+        "physical_page": "physical_page",
+        "evidence_quote": "evidence_quote",
+        "evidence_start": "evidence_start",
+        "evidence_end": "evidence_end",
+        "validation_state": "validation_state",
+        "documentary_status": "documentary_status",
+        "extraction_run_id": "extraction_run_id",
+        "model_revision": "model_revision",
+        "payload": "payload",
+        "source_id": "document_source_id",
+        "source_revision": "document_fingerprint"
+      },
+      "record_types": [
+        "home.maintenance.v1"
+      ]
+    },
+    {
+      "id": "relation",
+      "connection_ref": "ref:knowledge_home_postgres_v1",
+      "dataset_ref": "home.relation",
+      "mode": "upsert",
+      "mapping": {
+        "record_type": "record_type",
+        "entity_id": "entity_id",
+        "source_hash": "source_hash",
+        "paperless_document_id": "paperless_document_id",
+        "physical_page": "physical_page",
+        "evidence_quote": "evidence_quote",
+        "evidence_start": "evidence_start",
+        "evidence_end": "evidence_end",
+        "validation_state": "validation_state",
+        "documentary_status": "documentary_status",
+        "extraction_run_id": "extraction_run_id",
+        "model_revision": "model_revision",
+        "payload": "payload",
+        "source_id": "document_source_id",
+        "source_revision": "document_fingerprint"
+      },
+      "record_types": [
+        "home.relation.v1"
+      ]
+    },
+    {
+      "id": "proposal",
+      "connection_ref": "ref:knowledge_home_postgres_v1",
+      "dataset_ref": "home.proposal",
+      "mode": "upsert",
+      "mapping": {
+        "record_type": "record_type",
+        "entity_id": "entity_id",
+        "source_hash": "source_hash",
+        "paperless_document_id": "paperless_document_id",
+        "physical_page": "physical_page",
+        "evidence_quote": "evidence_quote",
+        "evidence_start": "evidence_start",
+        "evidence_end": "evidence_end",
+        "validation_state": "validation_state",
+        "documentary_status": "documentary_status",
+        "extraction_run_id": "extraction_run_id",
+        "model_revision": "model_revision",
+        "payload": "payload",
+        "source_id": "document_source_id",
+        "source_revision": "document_fingerprint"
+      },
+      "record_types": [
+        "home.proposal.v1"
+      ]
+    }
+  ]
+}

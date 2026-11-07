@@ -1,0 +1,13 @@
+{
+  "identities": [
+    {
+      "id": "home-reader",
+      "token_sha256": "REPLACE_WITH_SHA256_OF_A_RANDOM_32_BYTE_TOKEN",
+      "domains": ["home"],
+      "scopes": ["read"],
+      "paperless_token_env": "PAPERLESS_HOME_READER_TOKEN",
+      "expires_at": "2026-12-31T23:59:59Z",
+      "disabled": false
+    }
+  ]
+}

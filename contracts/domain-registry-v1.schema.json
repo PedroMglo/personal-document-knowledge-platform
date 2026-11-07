@@ -1,0 +1,281 @@
+{
+  "$defs": {
+    "Domain": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9_]{0,48}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "database": {
+          "pattern": "^[a-z][a-z0-9_]{0,48}$",
+          "title": "Database",
+          "type": "string"
+        },
+        "dsn_env": {
+          "pattern": "^[A-Z][A-Z0-9_]+$",
+          "title": "Dsn Env",
+          "type": "string"
+        },
+        "migration_dsn_env": {
+          "pattern": "^[A-Z][A-Z0-9_]+$",
+          "title": "Migration Dsn Env",
+          "type": "string"
+        },
+        "adapter": {
+          "default": "home",
+          "title": "Adapter",
+          "type": "string"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "route_revision": {
+          "default": 1,
+          "minimum": 1,
+          "title": "Route Revision",
+          "type": "integer"
+        },
+        "processing_profile": {
+          "default": "paperless-text-v1",
+          "title": "Processing Profile",
+          "type": "string"
+        },
+        "sensitivity": {
+          "default": "technical",
+          "title": "Sensitivity",
+          "type": "string"
+        },
+        "allow_restricted": {
+          "default": false,
+          "title": "Allow Restricted",
+          "type": "boolean"
+        },
+        "route": {
+          "$ref": "#/$defs/Route"
+        },
+        "embedding": {
+          "$ref": "#/$defs/EmbeddingConfig"
+        },
+        "answer_model": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LocalLLMConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "database",
+        "dsn_env",
+        "migration_dsn_env",
+        "route",
+        "embedding"
+      ],
+      "title": "Domain",
+      "type": "object"
+    },
+    "EmbeddingConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "default": "model2vec",
+          "title": "Provider",
+          "type": "string"
+        },
+        "model": {
+          "default": "minishlab/potion-multilingual-128M",
+          "title": "Model",
+          "type": "string"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "string"
+        },
+        "dimension": {
+          "default": 256,
+          "maximum": 2000,
+          "minimum": 1,
+          "title": "Dimension",
+          "type": "integer"
+        },
+        "path_env": {
+          "default": "KNOWLEDGE_MODEL_PATH",
+          "title": "Path Env",
+          "type": "string"
+        },
+        "endpoint_env": {
+          "default": "KNOWLEDGE_OLLAMA_BASE",
+          "title": "Endpoint Env",
+          "type": "string"
+        },
+        "query_prefix": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Query Prefix",
+          "type": "string"
+        },
+        "gpu_layers": {
+          "default": 999,
+          "maximum": 1024,
+          "minimum": 1,
+          "title": "Gpu Layers",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "revision"
+      ],
+      "title": "EmbeddingConfig",
+      "type": "object"
+    },
+    "LocalLLMConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "default": "ollama",
+          "title": "Provider",
+          "type": "string"
+        },
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "revision": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Revision",
+          "type": "string"
+        },
+        "endpoint_env": {
+          "default": "KNOWLEDGE_OLLAMA_BASE",
+          "title": "Endpoint Env",
+          "type": "string"
+        },
+        "context": {
+          "default": 8192,
+          "maximum": 32768,
+          "minimum": 4096,
+          "title": "Context",
+          "type": "integer"
+        },
+        "max_output": {
+          "default": 1600,
+          "maximum": 4096,
+          "minimum": 128,
+          "title": "Max Output",
+          "type": "integer"
+        },
+        "gpu_layers": {
+          "default": 999,
+          "maximum": 1024,
+          "minimum": 1,
+          "title": "Gpu Layers",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "model",
+        "revision"
+      ],
+      "title": "LocalLLMConfig",
+      "type": "object"
+    },
+    "Route": {
+      "additionalProperties": false,
+      "properties": {
+        "require_all_tags": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Require All Tags",
+          "type": "array"
+        },
+        "deny_any_tags": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Deny Any Tags",
+          "type": "array"
+        },
+        "approved_owner_ids": {
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 1,
+          "title": "Approved Owner Ids",
+          "type": "array"
+        },
+        "approval_tag": {
+          "default": "Indexacao/Aprovada",
+          "title": "Approval Tag",
+          "type": "string"
+        }
+      },
+      "required": [
+        "require_all_tags",
+        "approved_owner_ids"
+      ],
+      "title": "Route",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "default": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "default": {
+      "type": "string",
+      "default": "deny",
+      "title": "Default"
+    },
+    "control_dsn_env": {
+      "default": "CONTROL_DATABASE_URL",
+      "title": "Control Dsn Env",
+      "type": "string"
+    },
+    "control_database": {
+      "default": "knowledge_control",
+      "title": "Control Database",
+      "type": "string"
+    },
+    "paperless_api_env": {
+      "default": "PAPERLESS_API_BASE",
+      "title": "Paperless Api Env",
+      "type": "string"
+    },
+    "paperless_public_env": {
+      "default": "PAPERLESS_PUBLIC_URL",
+      "title": "Paperless Public Env",
+      "type": "string"
+    },
+    "sync_token_env": {
+      "default": "PAPERLESS_SYNC_TOKEN",
+      "title": "Sync Token Env",
+      "type": "string"
+    },
+    "domains": {
+      "items": {
+        "$ref": "#/$defs/Domain"
+      },
+      "title": "Domains",
+      "type": "array"
+    }
+  },
+  "required": [
+    "domains"
+  ],
+  "title": "Registry",
+  "type": "object"
+}

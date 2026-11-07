@@ -1,0 +1,51 @@
+# Isolated recovery drill. No production databases or original volumes are mounted.
+name: pdkp-restore
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.2-pg18-bookworm@sha256:42e7f6b4e1eceb02ff14e3e6bc6108bbe259abbe83879dc1845d0da1ddeb555d
+    environment: {POSTGRES_PASSWORD: lab-restore-only}
+    ports: ["127.0.0.1:55440:5432"]
+    labels: {pdkp.scope: disposable}
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U postgres]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+  broker:
+    image: valkey/valkey:8.1.3-alpine@sha256:d827e7f7552cdee40cc7482dbae9da020f42bc47669af6f71182a4ef76a22773
+    labels: {pdkp.scope: disposable}
+    healthcheck:
+      test: [CMD, valkey-cli, ping]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+  paperless:
+    image: paperlessngx/paperless-ngx:3.4.0@sha256:7c1d98afd200def9e2bad3a377d30829e8d486554b3c818995af5860114ea17f
+    labels: {pdkp.scope: disposable}
+    depends_on:
+      postgres: {condition: service_healthy}
+      broker: {condition: service_healthy}
+    ports: ["127.0.0.1:18090:8000"]
+    environment:
+      PAPERLESS_REDIS: redis://broker:6379
+      PAPERLESS_DBHOST: postgres
+      PAPERLESS_DBNAME: restore_paperless
+      PAPERLESS_DBUSER: restore_paperless_app
+      PAPERLESS_DBPASS: lab-restore-app-only
+      PAPERLESS_SECRET_KEY: disposable-synthetic-lab-secret-never-production
+      PAPERLESS_URL: http://localhost:18090
+      PAPERLESS_OCR_LANGUAGE: por+eng
+      PAPERLESS_OCR_LANGUAGES: por
+      PAPERLESS_TIME_ZONE: Europe/Lisbon
+      PAPERLESS_TASK_WORKERS: 1
+      PAPERLESS_THREADS_PER_WORKER: 2
+    volumes:
+      - ${RESTORE_FILES:?set verified restore directory}/paperless_media:/usr/src/paperless/media:Z
+      - ${RESTORE_FILES}/paperless_data:/usr/src/paperless/data:Z
+      - ${RESTORE_FILES}/paperless_consume:/usr/src/paperless/consume:Z
+      - ${RESTORE_FILES}/paperless_export:/usr/src/paperless/export:Z
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, http://localhost:8000/api/]
+      interval: 5s
+      timeout: 10s
+      retries: 60

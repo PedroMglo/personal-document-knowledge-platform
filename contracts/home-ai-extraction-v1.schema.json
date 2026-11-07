@@ -1,0 +1,22 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://local.invalid/contracts/home-ai-extraction-v1.schema.json",
+  "type":"object","additionalProperties":false,"required":["entities"],
+  "properties":{"entities":{"type":"array","maxItems":40,"items":{
+    "type":"object","additionalProperties":false,
+    "required":["kind","label","room","manufacturer","model","reference","value","unit","status","evidence"],
+    "properties":{
+      "kind":{"enum":["room","material","equipment","energy","maintenance","relation"]},
+      "label":{"type":"string","minLength":1,"maxLength":300},
+      "room":{"type":["string","null"],"maxLength":120},
+      "manufacturer":{"type":["string","null"],"maxLength":120},
+      "model":{"type":["string","null"],"maxLength":160},
+      "reference":{"type":["string","null"],"maxLength":160},
+      "value":{"type":["string","null"],"maxLength":800},
+      "unit":{"type":["string","null"],"maxLength":40},
+      "status":{"enum":["documented","planned","unknown","conflict"]},
+      "evidence":{"type":"object","additionalProperties":false,"required":["page","quote"],
+        "properties":{"page":{"type":"integer","minimum":1},"quote":{"type":"string","minLength":8,"maxLength":1600}}}
+    }
+  }}}
+}
