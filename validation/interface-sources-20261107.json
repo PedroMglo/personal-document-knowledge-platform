@@ -1,0 +1,81 @@
+{
+  "api_version": "pdkp/interface-sources-delta/v1",
+  "observed_date": "2026-11-07",
+  "repository": {
+    "private": true,
+    "initial_signed_commit": "753670e1ef12bd2bad3195a6fb2a7fa294efdac3",
+    "ci_commit": "397e168419eb0085de2f3443f9bc37cc177df8ca",
+    "ci_run_id": 42424218599,
+    "ci_status": "PASS",
+    "release_run_id": 42425049836,
+    "release_status": "PASS",
+    "tag": "v0.3.0-rc.1",
+    "tag_signature_verified": true,
+    "image_id": "sha256:2f5d5d1e5c33444beaea13862cc5bce69962b6b959506ec356b97b2cb2d71081",
+    "production_image_promoted": false,
+    "branch_protection_applied": false,
+    "branch_protection_http_status": 403
+  },
+  "paperless_cleanup": {
+    "status": "PASS",
+    "active_before": 17,
+    "active_after": 3,
+    "synthetic_documents_moved_to_recoverable_trash": 14,
+    "real_titles_corrected": 3,
+    "original_files_unchanged": true,
+    "ocr_hashes_unchanged": true,
+    "permissions_unchanged": true,
+    "permanent_deletion": false,
+    "new_knowledge_approvals": 0
+  },
+  "portal_change": {
+    "branch": "develop",
+    "deployed_to_production": false,
+    "raw_json_removed_from_product_views": true,
+    "authenticated_session_capabilities": true,
+    "visual_review": "SYNTHETIC_PARTIAL_SMOKE",
+    "visually_observed": [
+      "login",
+      "read-only-controls",
+      "search-results",
+      "documentary-details",
+      "untrusted-markup-as-text"
+    ],
+    "inference_executed": false,
+    "temporary_dev_server_stopped": true,
+    "temporary_browser_closed": true,
+    "additional_chrome_driver_review": "NOT_RUN_GOOGLE_CHROME_EXECUTABLE_UNAVAILABLE"
+  },
+  "drive": {
+    "inventory": "METADATA_ONLY",
+    "files_visible": 31,
+    "subfolders": 9,
+    "formats": {
+      "pdf": 21,
+      "jpeg": 5,
+      "google_sheets": 2,
+      "google_docs": 1,
+      "mp4": 2
+    },
+    "new_paperless_imports": 0,
+    "inference_calls": 0,
+    "connector_status": "PIF_OWNER_REQUESTED_ACK_PENDING",
+    "receipt_schema": "PROPOSED_NOT_IMPLEMENTED_TRANSPORT",
+    "unsupported_video_files": 2,
+    "cloud_connector_raw_download_requests": 1,
+    "raw_file_reference_returned": true,
+    "text_returned_to_assistant": false,
+    "reference_materialized_locally": false,
+    "connector_reference_retention": "NOT_VERIFIABLE_WITH_AVAILABLE_TOOLS",
+    "further_cloud_raw_ingestion": false
+  },
+  "full_real_document_acceptance": false,
+  "private_content_or_credentials_included": false,
+  "paperless_trigger": {
+    "periodic_reconciliation_seconds": 60,
+    "direct_webhook": "NOT_CONFIGURED_CONTAINER_PRIVATE_HTTPS_CONNECTION_REFUSED",
+    "host_api_loopback_status": 200,
+    "host_api_private_https_status": 200,
+    "network_or_credentials_changed": false
+  }
+}

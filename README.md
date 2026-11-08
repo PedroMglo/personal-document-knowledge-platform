@@ -14,6 +14,11 @@ fontes e permissões verificadas. A casa é um dos domínios possíveis.
 [Guia do Paperless e das tags](docs/PAPERLESS_GUIDE.md) ·
 [Rotinas diárias](docs/DAILY_USE.md) · [Índice da documentação](docs/README.md)
 
+[Automação, Drive e origens autorizadas](docs/AUTOMATION_AND_SOURCES.md) explica
+o percurso sem comandos diários e distingue os componentes ativos da integração
+Drive ainda por fechar com a PIF. A versão `v0.3.0-rc.1` já passou o CI/dev e foi
+publicada; a aceitação integral de documentos longos continua pendente.
+
 ## Usar no dia a dia
 
 1. Abre o Paperless e entra com a tua conta. Na instalação atual, o utilizador é

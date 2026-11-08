@@ -36,6 +36,13 @@ class QueryService:
             "indexed_at": indexed_at.isoformat() if indexed_at else None,
         }
 
+    def paperless_url(self, document_id):
+        base = (
+            os.environ.get(self.registry.paperless_public_env)
+            or os.environ[self.registry.paperless_api_env]
+        ).rstrip("/")
+        return base + f"/documents/{int(document_id)}/details"
+
     def domain(self, key: str, scope="read") -> Domain:
         self.principal.require(key, scope)
         try:
@@ -170,12 +177,7 @@ class QueryService:
                 ),
             ).fetchall()
         for row in rows:
-            row["source_url"] = (
-                os.environ.get(
-                    self.registry.paperless_public_env, os.environ[self.registry.paperless_api_env]
-                ).rstrip("/")
-                + f"/documents/{row['paperless_document_id']}/details"
-            )
+            row["source_url"] = self.paperless_url(row["paperless_document_id"])
             row["verification"] = "source_verified_fact_unreviewed"
             row["untrusted_document_content"] = True
             row["source"] = self.source_reference(
@@ -203,6 +205,7 @@ class QueryService:
                 (permitted[0],),
             ).fetchall()
         source["untrusted_document_content"] = True
+        source["source_url"] = self.paperless_url(source["paperless_id"])
         source["source"] = self.source_reference(
             domain, source["paperless_id"], source["content_fingerprint"], source["last_synced_at"]
         )

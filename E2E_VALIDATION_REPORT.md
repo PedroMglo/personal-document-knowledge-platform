@@ -1,5 +1,18 @@
 # Validação E2E — IA exclusivamente local
 
+**Fecho de repositório e interface, 07-11:** CI remoto completo e promoção da
+mesma imagem para `v0.3.0-rc.1` passaram, com tag SSH verificada. Ver
+[CI/CD](docs/CI_CD.md). A candidata não foi aplicada em produção. No Paperless,
+14 exemplos foram movidos para a reciclagem recuperável e os três reais receberam
+os nomes originais, mantendo OCR/IDs/ACL. A nova apresentação do portal permanece
+em `develop`; a revisão visual foi sintética, com a janela e o servidor temporários
+encerrados. O inventário Drive tem 31 ficheiros visíveis; recolha automática e
+processamento desses ficheiros ainda NOT_RUN. Ver
+[automação e origens](docs/AUTOMATION_AND_SOURCES.md).
+O [registo Drive010](docs/incidents/KNOWLEDGE-DRIVE-010.md) distingue uma referência
+raw cloud gerada na descoberta, sem texto/inferência, do percurso nativo local
+ainda a implementar; não se certifica a retenção interna dessa referência.
+
 **Delta2026-11-07:** recuperada uma recusa anterior à captura; o serviço diário
 instalado concluiu um backup fresco PASS, cifrado e conferido no SanDisk, retomou
 todos os serviços e devolveu READY. Ver [recibo](validation/coordinated-backup-20261107.json)

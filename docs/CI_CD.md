@@ -6,12 +6,17 @@ da imagem testada é promovido por hash; produção não reconstrói essa imagem
 
 ## Estado real
 
-Workflows e ferramentas de promoção publicados em repositório privado. O primeiro
-CI remoto passou lint, unitários e documentação em Python3.11 e3.14. O job de
-imagem detetou um erro no parsing das aspas do healthcheck PostgreSQL pelo runner;
-a correção usa `pg_isready` sem argumentos e publica a porta só em loopback.
-O novo build/dev remoto e a primeira promoção versionada ainda precisam de passar.
-O smoke dev local com PostgreSQL e REST/MCP reais já passou, sem documentos/modelos.
+O [CI 42424218599](https://github.com/PedroMglo/personal-document-knowledge-platform/actions/runs/42424218599)
+passou lint, unitários e documentação em Python 3.11/3.14, build único e smoke dev
+com PostgreSQL, REST e MCP reais. O healthcheck inicial foi corrigido para
+`pg_isready` sem argumentos; a porta do serviço CI fica em loopback.
+
+A tag SSH `v0.3.0-rc.1` foi verificada localmente e no GitHub. O
+[workflow de release 42425049836](https://github.com/PedroMglo/personal-document-knowledge-platform/actions/runs/42425049836)
+publicou a [candidata](https://github.com/PedroMglo/personal-document-knowledge-platform/releases/tag/v0.3.0-rc.1)
+com os mesmos bytes testados. Produção ainda não recebeu essa imagem; a primeira
+promoção estável continua dependente dos gates locais. Alterações posteriores à
+tag seguem outro candidato/commit, sem reescrever a release.
 
 O gate [release-gates.json](../validation/release-gates.json) bloqueia uma release
 estável e a promoção de produção enquanto o ensaio integral longo não passar.

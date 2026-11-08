@@ -1,8 +1,17 @@
 {
   "api_version": "pdkp/release-gates/v1",
   "stable_release_approved": false,
-  "status": "BLOCKED_PENDING_LONG_WORKLOAD_SUPPORT",
-  "reason": "Full 83-page final-runtime run exceeded the 1800-second LLM batch budget and was cancelled after automatic retries. Owner requested configurable 10800-second support and safe recovery in PIF.",
+  "status": "BLOCKED_LONG_WORKLOAD_AND_DRIVE_INTAKE",
+  "reason": "Full83page final-runtime run failed at1800s; approved3h support awaits PIF runtime handoff. Native Drive intake and final daily UI/source operation are also pending.",
   "incident": "docs/incidents/KNOWLEDGE-AI-BUDGET-009.md",
-  "private_documents_or_credentials_included": false
+  "private_documents_or_credentials_included": false,
+  "blockers": [
+    "full-real-document-with-approved-long-workload-runtime",
+    "native-pif-drive-intake-and-authorized-real-data",
+    "clean-portal-and-source-operation-promoted-after-evidence"
+  ],
+  "related_incidents": [
+    "docs/incidents/KNOWLEDGE-AI-BUDGET-009.md",
+    "docs/incidents/KNOWLEDGE-DRIVE-010.md"
+  ]
 }
