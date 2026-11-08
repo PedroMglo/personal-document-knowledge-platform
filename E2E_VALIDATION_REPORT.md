@@ -1,5 +1,34 @@
 # Validação E2E — IA exclusivamente local
 
+**Delta08-11:** commit diário `766528d` assinado/publicado, CI42430488112 PASS,
+PR draft#1 aberto sem merge nem promoção de produção. Um único caso nativo novo
+verificou versões no Paperless3.4.0: duas versões sintéticas, mesmo ID/OCR,
+permissões preservadas e mudança de revisão detetada. Fixture QA retirada da
+vista ativa; zero PIF/IA/produção nesse ensaio. Ver
+[recibo](validation/paperless-versions-20261108.json). A alteração do consumidor
+mantém o gate de reconciliação antes da adoção. PDF integral3h e Drive continuam
+sem aprovação E2E no runtime final; a preparação dev PIF não é um PASS real.
+
+A cadeia de manutenção foi alinhada com o perfil longo: drenagem4h, coordenador6h
+e unidade de backup7h, com paragem sem SIGKILL por prazo. Plano/hashes oficiais
+revistos e unidade aplicada sem iniciar captura/LLM. Quinze guardas dirigidos do
+coordenador passaram. O novo destino HOME QA e o bundle mínimo foram entregues
+à PIF, sem job; ver [budgets e estado efetivo](docs/LONG_DOCUMENTS.md). O registo
+assinado da integração host é exigido antes do fecho.
+
+**Fecho de repositório e interface, 07-11:** CI remoto completo e promoção da
+mesma imagem para `v0.3.0-rc.1` passaram, com tag SSH verificada. Ver
+[CI/CD](docs/CI_CD.md). A candidata não foi aplicada em produção. No Paperless,
+14 exemplos foram movidos para a reciclagem recuperável e os três reais receberam
+os nomes originais, mantendo OCR/IDs/ACL. A nova apresentação do portal permanece
+em `develop`; a revisão visual foi sintética, com a janela e o servidor temporários
+encerrados. O inventário Drive tem 31 ficheiros visíveis; recolha automática e
+processamento desses ficheiros ainda NOT_RUN. Ver
+[automação e origens](docs/AUTOMATION_AND_SOURCES.md).
+O [registo Drive010](docs/incidents/KNOWLEDGE-DRIVE-010.md) distingue uma referência
+raw cloud gerada na descoberta, sem texto/inferência, do percurso nativo local
+ainda a implementar; não se certifica a retenção interna dessa referência.
+
 **Delta2026-11-07:** recuperada uma recusa anterior à captura; o serviço diário
 instalado concluiu um backup fresco PASS, cifrado e conferido no SanDisk, retomou
 todos os serviços e devolveu READY. Ver [recibo](validation/coordinated-backup-20261107.json)

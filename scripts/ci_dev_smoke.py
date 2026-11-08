@@ -136,6 +136,12 @@ def smoke(image, output, dsn):
                     else:
                         raise RuntimeError("Synthetic dev readiness failed")
                 assert client.get(f"http://127.0.0.1:{api}/v1/domains").status_code == 401
+                assert client.get(f"http://127.0.0.1:{api}/v1/session").status_code == 401
+                session = client.get(
+                    f"http://127.0.0.1:{api}/v1/session", headers={"Authorization": "Bearer " + token}
+                )
+                session.raise_for_status()
+                assert session.json() == {"scopes": ["read"], "paperless_url": None}
                 response = client.get(
                     f"http://127.0.0.1:{api}/v1/domains", headers={"Authorization": "Bearer " + token}
                 )
@@ -162,6 +168,7 @@ def smoke(image, output, dsn):
                 "image_id": metadata["Id"],
                 "real_postgresql": True,
                 "rest_authenticated": True,
+                "session_capabilities_verified": True,
                 "anonymous_denied": True,
                 "mcp_tools": asyncio.run(protocol()),
                 "private_data_used": False,

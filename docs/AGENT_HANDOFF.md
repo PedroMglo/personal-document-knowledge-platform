@@ -1,5 +1,45 @@
 # Estado para a próxima sessão — 7 de novembro de 2026
 
+Delta08-11: commit `766528d` assinado e publicado em develop; CI42430488112
+PASS, incluindo dev PostgreSQL/REST/MCP. PR draft#1 existe, sem merge:
+https://github.com/PedroMglo/personal-document-knowledge-platform/pull/1 .
+Bundle Git desse commit conferido no SanDisk, sem segredos ou dados operacionais.
+Assinatura nativa por SSH_ASKPASS temporário do projeto/Zenity funcionou com os
+hooks/YubiKey ativos; não foi alterada a configuração global de autenticação.
+
+Foi fechado um caso novo de versões Paperless3.4.0 no cloneQA18090: um documento
+sintético, duas versões, mesmo OCR/ID raiz, owner/ACL/tags preservados, download
+da versão mais recente correto. O consumidor agora inclui versões/checksums na
+metadata_revision e expõe paperless_version_id verificado. Divergência detalhe/
+metadata falha fechada. Fixture na reciclagem; zero PIF/IA/produção. Ver
+[contrato e âmbito](PAPERLESS_VERSIONS.md) e
+[recibo](../validation/paperless-versions-20261108.json). O cálculo novo precisa
+de reconciliação autorizada antes da adoção da imagem. Não repetir este caso.
+
+PIF publicou preparação em docs/LLM_BUDGET_3H.md: dev0.6.1 isolado8766 e
+candidata0.6.2, produção ainda0.6.0; batch10800 separado de chamada1800 e
+execution.max_attempts1. Falta handoff para recursos QA novos e runtime final;
+não adotar o checkout como versão ativa. Wrappers/hashes de manutenção e
+TimeoutStartSec precisam de alinhamento antes de admitir o novo lote integral.
+Esse alinhamento foi entretanto aplicado: plano consumidor3, helpers5343208d/
+7d252d46, drain14400/outer21600 e systemd7h/stopinfinity, sem nova captura ou restart.
+Sysworkspace fonte/procedimento atualizados, commit assinado ainda pendente.
+Novo destinoQA e2e_budget_home_bf817029 e projeto knowledge.qa009.home.bf817029
+preparados/entregues, sem job. Bundle só em local/development/pif-long-document-qa/
+handoff; não expor parent/state ou ownersDSNs ao worker. Ver
+[percurso longo e budgets](LONG_DOCUMENTS.md). PIF precisa devolver o handoff
+dev/caller/perfis antes da submissão. Não reutilizar o control/tokens QA antigos.
+O contexto permanente pif.md foi lido após a nova instrução global: PIF é a
+framework obrigatória de ingestão; fixtures/testes de engenharia não são ingestão
+documental. Não criar um conector/worker alternativo Knowledge.
+
+Continuação07/08-11: a fonte PIF já tem `batch_timeout_seconds` até10800 no schema
+em preparação, mas ainda não há handoff/runtime novo aceite. Preservar os pins
+ativos e não inferir que o aumento está em produção. A origem Drive é da PIF,
+como o proprietário voltou a confirmar. Webhook direto PPL→HTTPS API deu recusa
+no container, enquanto host loopback/HTTPS deu200; zero alterações de rede/token/
+workflow foram aplicadas. A reconciliação a cada60s continua o percurso automático.
+
 Delta atual: backup diário instalado PASS/exit0, checkpoint `37fe0313…01b4`,
 ciphertext/cópia SanDisk `efce04bc…9d08`, reconciler retomado e status READY.
 Ver [recibo](../validation/coordinated-backup-20261107.json) e
@@ -30,20 +70,55 @@ silenciosamente nem lançar outro lote antes do handoff. Monitor QA agora permit
 espera4h com margem, conserva run_id e cancela retry inesperado só neste ensaio.
 Não enfraquecer succeeded/SQL/ACL/GPU. Publicação estável bloqueada no gate.
 
-Novo pedido do proprietário: fecho profissional do repo, tópicos/tags/release e
-CI/CD dev→prod. Não há .git nem remoto Knowledge existente. Nome privado proposto
-PedroMglo/personal-document-knowledge-platform. Este pedido permite preparar e
-publicar o fecho versionado Knowledge; a suspensão PIF permanece. Preservar hooks
-e assinatura e usar aprovação nativa para .git; não contornar com GIT_DIR alternativo.
+Repositório privado criado/publicado: PedroMglo/personal-document-knowledge-platform.
+O pedido de fecho com tags/releases autorizou essa publicação Knowledge; a
+suspensão PIF permanece. Hooks e assinatura SSH/YubiKey preservados. Commit inicial
+assinado `753670e` em main e correção assinada `397e168` em develop. CI remoto
+42424218599 PASS: Python3.11/3.14, lint/unitários/docs, build único e dev real
+PostgreSQL/REST/MCP. A primeira tentativa falhou no quoting do healthcheck Docker;
+a correção passou. O CI inicial duplicado em main foi cancelado, não certificado.
 
-Git inicializado e origin privado criado/configurado. Hooks .githooks ativos;
-assinaturas SSH/YubiKey preservadas e allowed_signers global existente. Ainda sem
-commit/push/tag/release. Novos workflows CI e release, candidatos ligados por
-digest à tag assinada, promoção/rollback local de API/MCP/reconciler. Dev smoke
-real SQL/REST/MCP PASS sem dados privados;148unitários PASS em venv CI novo,
-lint e55docs/205links PASS. CI remoto e promoção real ainda NOT_RUN. Próximo:
-rever allowlist, stage/commit assinado, push main/develop, observar CI e corrigir
-falhas concretas. Publicar RC se stable gate continuar false; nunca fingir PASS.
+Tag SSH `v0.3.0-rc.1` verificada local/GitHub e release publicada pelo workflow
+42425049836, com os mesmos bytes dev: imagem `sha256:2f5d5d1e5c33444beaea13862cc5bce69962b6b959506ec356b97b2cb2d71081`.
+Não aplicada em produção; stable gate permanece false. Candidato em
+`local/releases/candidate-397e168419eb0085de2f3443f9bc37cc177df8ca/`.
+GitHub recusou branch protection HTTP403 por plano privado; não alegar proteção
+ativa nem tornar o repo público. O conector GitHub não vê este repo novo (404);
+CLI gh autenticada funciona. PR draft#1 foi entretanto criado; não houve merge.
+A sessão não tem SSH_AUTH_SOCK; o proprietário fez os primeiros commits e tag no
+terminal nativo, sem desativar assinatura. A assinatura seguinte funcionou com o
+askpass nativo temporário descrito acima. Evitar comandos longos partidos: usar
+`cd` separado e `git commit` curto. Não reescrever a release assinada.
+
+Alteração seguinte está em develop: portal sem JSON técnico, capabilities por
+sessão autenticada, ações de revisão/escrita ocultadas para leitores e links de
+fonte. Endpoint `/v1/session` testado; revisão visual sintética observou login,
+pesquisa, cartão documental e markup malicioso apresentado como texto. Não foi
+um teste RAG/LLM. Servidor18379 e perfil/janela Brave temporários ENCERRADOS;
+nenhuma nova interface dev ficou ligada. Alteração ainda não aplicada a produção.
+
+Pedido novo: só a pasta Drive indicada pelo proprietário e descendentes, com
+origens adicionais configuráveis no futuro e execução manual/automática PIF.
+Inventário privado `local/production/drive-intake/inventory.private.json`:
+31ficheiros/9subpastas,21PDF/5JPEG/2Sheets/1Doc/2MP4. Metadata apenas; zero imports
+novos ou inferência. Não copiar auth do conector ChatGPT. A procura estática PIF
+não encontrou Google Drive/OAuth; pedido COORD010 entregue por queue/resume,
+ACK/implementação ainda pendentes. Contrato de recibo proposto em
+`contracts/archive-intake-receipt-v1.schema.json`; ainda sem transporte acordado.
+Ver [automação e fontes](AUTOMATION_AND_SOURCES.md). Manter Drive→PIF→Paperless→OCR→PIF
+como percurso, sem conector/motor genérico paralelo Knowledge.
+Uma chamada raw ao conector cloud gerou referência privada sem texto/base64;
+não foi materializada/usada pela PIF. Caminho suspenso e proprietário informado;
+retenção remota não certificável. Ver [incidente Drive010](incidents/KNOWLEDGE-DRIVE-010.md).
+Não repetir raw fetch por ferramentas cloud. Usar a conexão nativa PIF.
+
+Limpeza da vista de produção concluída:17→3documentos ativos.14fixtures conhecidas
+na reciclagem recuperável, três reais com título original. IDs/OCR/ACL/owner e
+ficheiros originais preservados; GETs completos conferidos. Plano/restauro e
+journal PASS em `local/production/interface-review/cleanup-{plan,result}.private.json`.
+Não esvaziar trash nem repetir limpeza. Os clones QA e provas históricas não
+mudaram. Reconciler produção mantém as regras de aprovação; esta limpeza não
+concedeu partilhas nem aprovou fontes.
 
 QA correto: PostgreSQL `pdkp-lab-postgres-1`/55439 e clone
 `pdkp-restore-v4-paperless-1`/18090 com o seu broker v4. Outros clones históricos
@@ -64,7 +139,8 @@ O checkpoint de4 de novembro abaixo permanece histórico.
 Começar por [PRODUCTION_EXECUTION_20261104.md](PRODUCTION_EXECUTION_20261104.md),
 [recibo sanitizado](../validation/production-20261104.json), [README](../README.md)
 e [relatório E2E](../E2E_VALIDATION_REPORT.md). O proprietário autorizou P1/P2/P3
-até produção; commits/tags/push dos projetos permanecem suspensos. A integração
+até produção; o checkpoint abaixo antecede a publicação Knowledge descrita acima.
+Commits/tags/push PIF permanecem suspensos. A integração
 necessária do anfitrião tem commits focados assinados em sysworkspace.
 
 * Paperless18080/API18081/MCP18082, PostgreSQL5432/mTLS, HTTPS privado8444/8445/8446.

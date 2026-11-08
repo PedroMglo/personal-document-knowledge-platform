@@ -4,6 +4,7 @@ import os
 import secrets
 import time
 from collections import defaultdict, deque
+from urllib.parse import urlsplit
 from uuid import UUID
 
 import psycopg
@@ -35,6 +36,11 @@ class FederatedRequest(SearchRequest):
 
 class AnswerRequest(Strict):
     question: str = Field(min_length=1, max_length=2000)
+
+
+class PortalSession(Strict):
+    scopes: list[str]
+    paperless_url: str | None
 
 
 class ReviewRequest(Strict):
@@ -139,6 +145,25 @@ def create_app(registry: Registry | None = None) -> FastAPI:
     @app.get("/v1/domains")
     def domains(s=Depends(service)):
         return s.domains()
+
+    @app.get("/v1/session", response_model=PortalSession)
+    def session(s=Depends(service)):
+        public_url = os.environ.get(registry.paperless_public_env)
+        if public_url:
+            parsed = urlsplit(public_url)
+            if (
+                parsed.scheme not in {"http", "https"}
+                or not parsed.hostname
+                or parsed.username
+                or parsed.password
+                or parsed.query
+                or parsed.fragment
+            ):
+                public_url = None
+        return {
+            "scopes": sorted(s.principal.scopes),
+            "paperless_url": public_url,
+        }
 
     @app.post("/v1/domains/{domain}/search")
     def search(domain: str, body: SearchRequest, s=Depends(service)):

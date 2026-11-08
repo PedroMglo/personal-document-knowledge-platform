@@ -2,16 +2,17 @@
 <html lang="pt"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Conhecimento pessoal</title><link rel="stylesheet" href="/style.css">
 <main><p class="eyebrow">PERSONAL DOCUMENT & KNOWLEDGE PLATFORM</p><h1>O teu conhecimento, com fontes.</h1>
-<p>Gere os originais no Paperless. Consulta aqui o conhecimento e revê propostas.</p>
+<p>Pesquisa os teus documentos, consulta as fontes e organiza o teu conhecimento.</p>
+<a id="archive" hidden rel="noreferrer">Abrir arquivo de documentos</a>
 <form id="login"><label>Token pessoal <input id="token" type="password" required autocomplete="off"></label>
 <button>Ligar</button><button id="logout" type="button">Sair</button></form>
 <p id="status" role="status"></p>
-<section><label>Domínio <select id="domain"></select></label>
+<section id="workspace" hidden><label>Área de conhecimento <select id="domain"></select></label>
 <form id="search"><label>Pesquisa ou pergunta <input id="query" required maxlength="2000" placeholder="O que dizem as minhas fontes?"></label>
-<select id="mode"><option value="hybrid">Híbrida</option><option value="lexical">Textual</option><option value="semantic">Semântica</option></select>
+<select id="mode" aria-label="Tipo de pesquisa"><option value="hybrid">Palavras e significado</option><option value="lexical">Palavras exatas</option><option value="semantic">Por significado</option></select>
 <button>Pesquisar</button><button id="answer" type="button">Perguntar à IA local</button></form>
-<nav aria-label="Paginação da pesquisa"><button id="previous" type="button">Anteriores</button><button id="next" type="button">Seguintes</button></nav>
+<nav id="pagination" hidden aria-label="Paginação da pesquisa"><button id="previous" type="button">Anteriores</button><button id="next" type="button">Seguintes</button></nav>
 <nav><button id="inventory">Inventário</button><button id="maintenance">Manutenção</button>
-<button id="proposals">Propostas</button><button id="documented">Entidades documentais</button><button id="facts">Factos documentais</button><button id="platform">Estado</button></nav></section>
-<section id="results" aria-live="polite"></section><p>Excertos são dados documentais não confiáveis. Uma fonte não confirma um facto.</p></main>
+<button id="proposals">Por rever</button><button id="documented">Informação dos documentos</button><button id="facts">Factos documentais</button><button id="platform" hidden>Estado</button></nav></section>
+<section id="results" aria-live="polite"><h2>Os teus documentos, num só lugar</h2><p>Liga-te com o teu token pessoal para consultar apenas a informação a que tens acesso.</p></section><p class="footnote">Confirma as fontes e o estado de revisão antes de agir. Informação documental não confirma a instalação física de um equipamento.</p></main>
 <script src="/app.js" defer></script></html>

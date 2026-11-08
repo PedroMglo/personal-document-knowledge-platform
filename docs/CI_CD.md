@@ -6,10 +6,17 @@ da imagem testada é promovido por hash; produção não reconstrói essa imagem
 
 ## Estado real
 
-Preparados workflows e ferramentas de promoção. O smoke dev local passou com
-PostgreSQL e REST/MCP reais, sem documentos ou modelos. A execução remota dos
-workflows e a primeira promoção versionada ainda dependem do primeiro push e
-dos respetivos resultados; não são declaradas aprovadas por existir YAML.
+O [CI 42424218599](https://github.com/PedroMglo/personal-document-knowledge-platform/actions/runs/42424218599)
+passou lint, unitários e documentação em Python 3.11/3.14, build único e smoke dev
+com PostgreSQL, REST e MCP reais. O healthcheck inicial foi corrigido para
+`pg_isready` sem argumentos; a porta do serviço CI fica em loopback.
+
+A tag SSH `v0.3.0-rc.1` foi verificada localmente e no GitHub. O
+[workflow de release 42425049836](https://github.com/PedroMglo/personal-document-knowledge-platform/actions/runs/42425049836)
+publicou a [candidata](https://github.com/PedroMglo/personal-document-knowledge-platform/releases/tag/v0.3.0-rc.1)
+com os mesmos bytes testados. Produção ainda não recebeu essa imagem; a primeira
+promoção estável continua dependente dos gates locais. Alterações posteriores à
+tag seguem outro candidato/commit, sem reescrever a release.
 
 O gate [release-gates.json](../validation/release-gates.json) bloqueia uma release
 estável e a promoção de produção enquanto o ensaio integral longo não passar.
@@ -101,9 +108,10 @@ Recuperação após interrupção deve começar pela leitura desse journal.
 ## Proteções do repositório
 
 CODEOWNERS e templates acompanham os fontes. Hooks locais verificam a allowlist
-e assinaturas permanecem ativas. Proteções de branch/tag e disponibilidade de
-revisores de environments dependem do plano GitHub e devem ser verificadas no
-repositório real. Não se considera uma proteção aplicada só por a documentar.
+e assinaturas permanecem ativas. O commit inicial tem assinatura SSH verificada
+localmente e pelo GitHub. A tentativa de proteger `main` foi recusada com HTTP403:
+o plano atual exige GitHub Pro ou repositório público. O repositório mantém-se
+privado; proteção de branch/tag e revisores obrigatórios não são anunciados ativos.
 
 Por isso a promoção mantém gates próprios de assinatura, digest, aceitação e
 aprovação do plano local. Os princípios e limitações seguem a documentação

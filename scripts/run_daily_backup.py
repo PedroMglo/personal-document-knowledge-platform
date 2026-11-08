@@ -67,12 +67,14 @@ def native(action, journal, plan):
     global ACTIVE_NATIVE
     arguments = [str(contract.PYTHON), str(contract.NATIVE), action, "--owner", journal["owner"]]
     if action == "run":
-        arguments += ["--callback-ref", plan["callback_ref"], "--drain-timeout", "1800"]
+        arguments += ["--callback-ref", plan["callback_ref"], "--drain-timeout",
+                      str(plan["drain_timeout_seconds"])]
     process = subprocess.Popen(arguments, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=native_environment(),
                                cwd=contract.PIF)
     ACTIVE_NATIVE = process
     try:
-        stdout, stderr = process.communicate(timeout=6900)
+        stdout, stderr = process.communicate(
+            timeout=plan.get("native_timeout_seconds", contract.NATIVE_TIMEOUT_SECONDS))
     except subprocess.TimeoutExpired:
         process.send_signal(signal.SIGTERM)
         try:

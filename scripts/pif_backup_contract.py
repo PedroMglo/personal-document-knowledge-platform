@@ -17,7 +17,10 @@ NATIVE = PIF / "scripts/production_backup.py"
 MAINTENANCE = PIF / "scripts/production_maintenance.py"
 PYTHON = PIF / ".venv/bin/python"
 SCHEMA = ROOT / "contracts/pif-maintenance-callback-v1.schema.json"
-NATIVE_SHA = "6a12efc2437270ca48934856d150702ddb5c52384b19d5253e9ca382c6374e92"
+NATIVE_SHA = "5343208d59fa9dbcc8bed23841735be0db73c74dbea6e81988013616dd692282"
+MAINTENANCE_SHA = "7d252d46aceefaac282bdbfcbde0a568eae616f4447547500e3234b92e63ab19"
+DRAIN_TIMEOUT_SECONDS = 14400
+NATIVE_TIMEOUT_SECONDS = 21600
 SCHEMA_SHA = "232d3c19198bded3e05d7d6cbc89cc8fb5bc30cf4aa7f0f25a140717eb9c3189"
 ADAPTER_SHA = "295bb5e3d3218e96746aa2c15d3d4886357e3ea089c4ecca337ae67a3cc89918"
 MODULE_SHA = "0dbc657c73848c46d0458cf57b24186efd76623f52877ef7c89ed5b14e7a76df"
@@ -32,7 +35,8 @@ def digest(path):
 
 def prepare(ref):
     assert ref == "knowledge.daily@1", "Review a new owner-approved callback revision explicitly"
-    assert digest(NATIVE) == NATIVE_SHA and digest(SCHEMA) == SCHEMA_SHA
+    assert digest(NATIVE) == NATIVE_SHA and digest(MAINTENANCE) == MAINTENANCE_SHA
+    assert digest(SCHEMA) == SCHEMA_SHA
     assert digest(ROOT / CLOSURE[0]) == MODULE_SHA
     original = PIF_STATE / "operations/knowledge-daily-callback-v1.json"
     private_file(original)
@@ -49,9 +53,11 @@ def prepare(ref):
             os.chmod(target, 0o600)
             stream.write(original.read_bytes())
     spec = json.loads(target.read_text())
-    plan = {"version": 2, "native_script": str(NATIVE), "native_sha256": NATIVE_SHA,
+    plan = {"version": 3, "native_script": str(NATIVE), "native_sha256": NATIVE_SHA,
             "native_protocol": "pif-coordinated-backup/1", "maintenance_script": str(MAINTENANCE),
-            "maintenance_sha256": digest(MAINTENANCE), "schema_sha256": SCHEMA_SHA,
+            "maintenance_sha256": MAINTENANCE_SHA, "schema_sha256": SCHEMA_SHA,
+            "drain_timeout_seconds": DRAIN_TIMEOUT_SECONDS,
+            "native_timeout_seconds": NATIVE_TIMEOUT_SECONDS,
             "callback_origin": "PIF_OWNER_REVIEWED_ADAPTER", "callback_manifest": str(target),
             "callback_manifest_sha256": digest(target), "callback_ref": ref,
             "callback_entrypoint": spec["entrypoint"], "callback_entrypoint_sha256": ADAPTER_SHA,
@@ -62,7 +68,10 @@ def prepare(ref):
 
 
 def validate(plan, *, require_trusted=False):
-    assert plan["version"] == 2 and plan["native_protocol"] == "pif-coordinated-backup/1"
+    assert plan["version"] == 3 and plan["native_protocol"] == "pif-coordinated-backup/1"
+    assert plan["native_sha256"] == NATIVE_SHA and plan["maintenance_sha256"] == MAINTENANCE_SHA
+    assert plan["drain_timeout_seconds"] == DRAIN_TIMEOUT_SECONDS
+    assert plan["native_timeout_seconds"] == NATIVE_TIMEOUT_SECONDS
     assert plan["callback_origin"] == "PIF_OWNER_REVIEWED_ADAPTER"
     entry = PIF_STATE / "operations/callback-artifacts" / ADAPTER_SHA / "knowledge_backup_callback"
     assert plan["callback_entrypoint"] == str(entry) and plan["callback_entrypoint_sha256"] == ADAPTER_SHA

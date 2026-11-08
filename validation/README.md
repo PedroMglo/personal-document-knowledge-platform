@@ -1,5 +1,10 @@
 # Recibos de validação
 
+[interface-sources-20261107.json](interface-sources-20261107.json) regista CI/release
+candidata publicados, limpeza recuperável dos exemplos, revisão visual sintética
+e encerramento do servidor temporário. A descoberta Drive ainda não é ingestão;
+o recibo declara a referência raw cloud gerada e o limite de retenção verificável.
+
 [coordinated-backup-20261107.json](coordinated-backup-20261107.json) regista a
 captura fresca pelo serviço diário instalado, cópia externa verificada e retoma.
 A tentativa recusada anterior permanece falhada no seu journal; não é um novo
@@ -11,7 +16,7 @@ agenda reativada. Não contém documentos, credenciais ou uma alegação de novo
 restauro SQL. Os checkpoints anteriores conservam os seus âmbitos.
 
 [production-20261107.json](production-20261107.json) acrescenta a recuperação
-e o serviço diário fresco ao checkpoint anterior; distingue o run real em curso
+e o serviço diário fresco ao checkpoint anterior; distingue o run real cancelado
 de resultados já aprovados.
 
 [production-20261104.json](production-20261104.json) é o checkpoint base de

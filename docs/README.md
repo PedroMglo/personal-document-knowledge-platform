@@ -9,6 +9,7 @@ Começa pelo [README principal](../README.md). Para usar o arquivo, lê primeiro
 |---|---|
 | Importar, perceber tags/tipos/campos e gerir permissões | [Paperless](PAPERLESS_GUIDE.md) |
 | Pesquisar, rever propostas e ligar agentes | [Rotinas diárias](DAILY_USE.md) |
+| Entender a automação e adicionar origens Drive | [Automação e fontes](AUTOMATION_AND_SOURCES.md) |
 | Saber os formatos e limites reais | [Formatos](FORMATS.md) |
 | Entender o sistema completo | [Arquitetura](ARCHITECTURE.md), [diagrama com zoom](architecture/index.html) |
 
