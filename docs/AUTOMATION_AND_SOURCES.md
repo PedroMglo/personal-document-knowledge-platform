@@ -27,7 +27,7 @@ flowchart LR
 | Reconciliação Paperless → PIF central | Implementada; serviço verifica a cada 60 segundos |
 | Endpoint de hint `POST /v1/hooks/paperless` | Autenticado; ligação do workflow final ainda por validar |
 | REST/MCP, IA local e dois domínios | Provas da coordenação 008 aceites |
-| PDF integral de 83 páginas no runtime final | Falhou por limite de 1800s; evolução para três horas pedida à PIF |
+| PDF integral de 83 páginas no runtime final | Falhou por limite de 1800s; [novo perfil de três horas](LONG_DOCUMENTS.md) preparado, ainda NOT_RUN |
 | Recolha automática Google Drive | Lacuna de conector comunicada ao owner PIF; ainda não executada |
 | UI de gestão de novas fontes | Handoff/configuração por fechar com a PIF; não anunciar disponível |
 

@@ -97,6 +97,27 @@ def test_native_uses_producer_cwd_and_handles_degraded_or_pre_admission_error(tm
     assert all(not key.startswith(("PIF_", "PG")) for key in seen[0][1]["env"])
 
 
+def test_long_drain_has_separate_outer_budget_and_does_not_signal_a_running_job(tmp_path, monkeypatch):
+    value = journal(tmp_path, monkeypatch)
+    result = {"api_version": "pif/coordinated-backup/v1", "owner": "test", "status": "SUCCEEDED"}
+    seen = {}
+
+    def communicate(**kwargs):
+        seen["wait"] = kwargs["timeout"]
+        return json.dumps(result).encode(), b""
+
+    def popen(args, **kwargs):
+        seen["arguments"] = args
+        return SimpleNamespace(returncode=0, poll=lambda: 0, communicate=communicate,
+                               send_signal=lambda *_: pytest.fail("No early signal while within budget"))
+
+    monkeypatch.setattr(coordinator.subprocess, "Popen", popen)
+    coordinator.native("run", value, {"callback_ref": "knowledge.daily@1",
+                       "drain_timeout_seconds": 14400, "native_timeout_seconds": 21600})
+    assert seen["arguments"][-2:] == ["--drain-timeout", "14400"]
+    assert seen["wait"] == 21600 and coordinator.ACTIVE_NATIVE is None
+
+
 @pytest.mark.parametrize("state,accepted", [("active", True), ("activating", False), ("failed", False)])
 def test_preflight_refuses_unready_pif_without_drain_or_consumer_service_commands(tmp_path, monkeypatch, state, accepted):
     calls = []

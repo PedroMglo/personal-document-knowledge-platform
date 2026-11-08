@@ -9,6 +9,13 @@ vista ativa; zero PIF/IA/produção nesse ensaio. Ver
 mantém o gate de reconciliação antes da adoção. PDF integral3h e Drive continuam
 sem aprovação E2E no runtime final; a preparação dev PIF não é um PASS real.
 
+A cadeia de manutenção foi alinhada com o perfil longo: drenagem4h, coordenador6h
+e unidade de backup7h, com paragem sem SIGKILL por prazo. Plano/hashes oficiais
+revistos e unidade aplicada sem iniciar captura/LLM. Quinze guardas dirigidos do
+coordenador passaram. O novo destino HOME QA e o bundle mínimo foram entregues
+à PIF, sem job; ver [budgets e estado efetivo](docs/LONG_DOCUMENTS.md). O registo
+assinado da integração host é exigido antes do fecho.
+
 **Fecho de repositório e interface, 07-11:** CI remoto completo e promoção da
 mesma imagem para `v0.3.0-rc.1` passaram, com tag SSH verificada. Ver
 [CI/CD](docs/CI_CD.md). A candidata não foi aplicada em produção. No Paperless,

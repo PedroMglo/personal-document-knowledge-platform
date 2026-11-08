@@ -21,6 +21,14 @@ candidata0.6.2, produção ainda0.6.0; batch10800 separado de chamada1800 e
 execution.max_attempts1. Falta handoff para recursos QA novos e runtime final;
 não adotar o checkout como versão ativa. Wrappers/hashes de manutenção e
 TimeoutStartSec precisam de alinhamento antes de admitir o novo lote integral.
+Esse alinhamento foi entretanto aplicado: plano consumidor3, helpers5343208d/
+7d252d46, drain14400/outer21600 e systemd7h/stopinfinity, sem nova captura ou restart.
+Sysworkspace fonte/procedimento atualizados, commit assinado ainda pendente.
+Novo destinoQA e2e_budget_home_bf817029 e projeto knowledge.qa009.home.bf817029
+preparados/entregues, sem job. Bundle só em local/development/pif-long-document-qa/
+handoff; não expor parent/state ou ownersDSNs ao worker. Ver
+[percurso longo e budgets](LONG_DOCUMENTS.md). PIF precisa devolver o handoff
+dev/caller/perfis antes da submissão. Não reutilizar o control/tokens QA antigos.
 O contexto permanente pif.md foi lido após a nova instrução global: PIF é a
 framework obrigatória de ingestão; fixtures/testes de engenharia não são ingestão
 documental. Não criar um conector/worker alternativo Knowledge.
