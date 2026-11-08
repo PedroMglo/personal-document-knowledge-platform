@@ -1,5 +1,30 @@
 # Estado para a próxima sessão — 7 de novembro de 2026
 
+Delta08-11: commit `766528d` assinado e publicado em develop; CI42430488112
+PASS, incluindo dev PostgreSQL/REST/MCP. PR draft#1 existe, sem merge:
+https://github.com/PedroMglo/personal-document-knowledge-platform/pull/1 .
+Bundle Git desse commit conferido no SanDisk, sem segredos ou dados operacionais.
+Assinatura nativa por SSH_ASKPASS temporário do projeto/Zenity funcionou com os
+hooks/YubiKey ativos; não foi alterada a configuração global de autenticação.
+
+Foi fechado um caso novo de versões Paperless3.4.0 no cloneQA18090: um documento
+sintético, duas versões, mesmo OCR/ID raiz, owner/ACL/tags preservados, download
+da versão mais recente correto. O consumidor agora inclui versões/checksums na
+metadata_revision e expõe paperless_version_id verificado. Divergência detalhe/
+metadata falha fechada. Fixture na reciclagem; zero PIF/IA/produção. Ver
+[contrato e âmbito](PAPERLESS_VERSIONS.md) e
+[recibo](../validation/paperless-versions-20261108.json). O cálculo novo precisa
+de reconciliação autorizada antes da adoção da imagem. Não repetir este caso.
+
+PIF publicou preparação em docs/LLM_BUDGET_3H.md: dev0.6.1 isolado8766 e
+candidata0.6.2, produção ainda0.6.0; batch10800 separado de chamada1800 e
+execution.max_attempts1. Falta handoff para recursos QA novos e runtime final;
+não adotar o checkout como versão ativa. Wrappers/hashes de manutenção e
+TimeoutStartSec precisam de alinhamento antes de admitir o novo lote integral.
+O contexto permanente pif.md foi lido após a nova instrução global: PIF é a
+framework obrigatória de ingestão; fixtures/testes de engenharia não são ingestão
+documental. Não criar um conector/worker alternativo Knowledge.
+
 Continuação07/08-11: a fonte PIF já tem `batch_timeout_seconds` até10800 no schema
 em preparação, mas ainda não há handoff/runtime novo aceite. Preservar os pins
 ativos e não inferir que o aumento está em produção. A origem Drive é da PIF,
@@ -51,9 +76,10 @@ Não aplicada em produção; stable gate permanece false. Candidato em
 `local/releases/candidate-397e168419eb0085de2f3443f9bc37cc177df8ca/`.
 GitHub recusou branch protection HTTP403 por plano privado; não alegar proteção
 ativa nem tornar o repo público. O conector GitHub não vê este repo novo (404);
-CLI gh autenticada funciona. Um PR draft ainda não foi criado nem houve merge.
-Esta sessão não tem SSH_AUTH_SOCK/askpass; o proprietário fez os commits e tag no
-terminal nativo, sem desativar assinatura. Evitar comandos longos partidos: usar
+CLI gh autenticada funciona. PR draft#1 foi entretanto criado; não houve merge.
+A sessão não tem SSH_AUTH_SOCK; o proprietário fez os primeiros commits e tag no
+terminal nativo, sem desativar assinatura. A assinatura seguinte funcionou com o
+askpass nativo temporário descrito acima. Evitar comandos longos partidos: usar
 `cd` separado e `git commit` curto. Não reescrever a release assinada.
 
 Alteração seguinte está em develop: portal sem JSON técnico, capabilities por

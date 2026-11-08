@@ -165,6 +165,8 @@ no arquivo com acesso controlado.
   organização, não vistas criadas por esta tarefa nem mecanismos de segurança.
 - As versões ficam associadas ao documento. Confere qual é a versão atual antes
   de pesquisar ou aprovar; a Knowledge verifica a revisão/fingerprint atual.
+  O [contrato de versões e atualizações](PAPERLESS_VERSIONS.md) explica a
+  preservação do ID e a verificação de revisões antes da pesquisa.
 
 Um upload exatamente repetido pode ser identificado como duplicado. Um scan
 ligeiramente diferente pode ter outro hash e não ser detetado como cópia exata.

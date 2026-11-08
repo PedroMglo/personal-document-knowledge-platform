@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
@@ -12,6 +13,54 @@ from .config import Domain
 
 class SourceUnavailable(RuntimeError):
     pass
+
+
+def current_version(raw):
+    """The native API orders versions newest first, including the original root."""
+    if "versions" not in raw:
+        return None
+    versions = raw["versions"]
+    if not isinstance(versions, list) or not versions:
+        raise SourceUnavailable("Invalid source version metadata")
+    identifiers = []
+    for version in versions:
+        if not isinstance(version, dict) or type(version.get("id")) is not int or version["id"] < 1:
+            raise SourceUnavailable("Invalid source version metadata")
+        identifiers.append(version["id"])
+        checksum = version.get("checksum")
+        if checksum is not None and (
+            not isinstance(checksum, str) or not re.fullmatch(r"(?:[a-fA-F0-9]{32}|[a-fA-F0-9]{64})", checksum)
+        ):
+            raise SourceUnavailable("Invalid source version checksum")
+    if len(set(identifiers)) != len(identifiers):
+        raise SourceUnavailable("Duplicate source version identifiers")
+    return versions[0]
+
+
+def file_revision(metadata):
+    """Only stable file identity fields; never PDF metadata, barcodes or language guesses."""
+    result = {}
+    for key in ("original_checksum", "archive_checksum"):
+        if key not in metadata:
+            continue
+        value = metadata[key]
+        if value is not None and (
+            not isinstance(value, str) or not re.fullmatch(r"(?:[a-fA-F0-9]{32}|[a-fA-F0-9]{64})", value)
+        ):
+            raise SourceUnavailable("Invalid source file checksum")
+        result[key] = value.lower() if value else value
+    for key in ("original_size", "archive_size"):
+        if key in metadata:
+            value = metadata[key]
+            if value is not None and (type(value) is not int or value < 0):
+                raise SourceUnavailable("Invalid source file size")
+            result[key] = value
+    if "original_mime_type" in metadata:
+        mime = metadata["original_mime_type"]
+        if not isinstance(mime, str) or not 1 <= len(mime) <= 256:
+            raise SourceUnavailable("Invalid source file type")
+        result["original_mime_type"] = mime
+    return result
 
 
 @dataclass(frozen=True)
@@ -30,7 +79,13 @@ class Document:
         return hashlib.sha256(self.content.encode("utf-8")).hexdigest()
 
     @property
+    def version_id(self) -> int | None:
+        version = current_version(self.raw)
+        return version["id"] if version else None
+
+    @property
     def metadata_revision(self) -> str:
+        current_version(self.raw)
         fields = {
             k: self.raw.get(k)
             for k in (
@@ -45,6 +100,11 @@ class Document:
                 "has_archive_version",
             )
         }
+        for key in ("versions", "page_count"):
+            if key in self.raw:
+                fields[key] = self.raw[key]
+        if self.raw.get("_file_revision"):
+            fields["file_revision"] = self.raw["_file_revision"]
         return hashlib.sha256(json.dumps(fields, sort_keys=True, default=str).encode()).hexdigest()
 
 
@@ -119,13 +179,26 @@ class Paperless:
         if not isinstance(data, dict) or not isinstance(data.get("content"), str):
             raise SourceUnavailable("Missing extracted content")
         # Archive availability belongs to metadata/, not necessarily the detail
-        # response. Use the same origin/token/ACL and merge only this boolean.
+        # response. Use the same origin/token/ACL and a narrow identity allowlist.
         # A metadata denial/error/unknown field must not look like source absence
         # or a confirmed missing archive to the reconciler.
         metadata = self.request("GET", path + "metadata/")
         if not isinstance(metadata, dict) or type(metadata.get("has_archive_version")) is not bool:
             raise SourceUnavailable("Authenticated archive metadata unavailable")
-        data = {**data, "has_archive_version": metadata["has_archive_version"]}
+        identity = file_revision(metadata)
+        version = current_version(data)
+        if (
+            version
+            and version.get("checksum")
+            and identity.get("original_checksum")
+            and version["checksum"].lower() != identity["original_checksum"]
+        ):
+            raise SourceUnavailable("Paperless version changed during verification")
+        data = {
+            **data,
+            "has_archive_version": metadata["has_archive_version"],
+            "_file_revision": identity,
+        }
         names = tags if tags is not None else self.tags()
         return Document(
             id=data["id"],

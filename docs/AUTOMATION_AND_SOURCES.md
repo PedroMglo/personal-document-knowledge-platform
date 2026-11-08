@@ -76,6 +76,11 @@ Apagar ou perder acesso a uma origem Drive interrompe a recolha e pede revisão;
 não deve apagar automaticamente o arquivo Paperless. Acesso aos agentes continua
 a depender da classificação e das permissões do arquivo.
 
+Uma alteração do ficheiro remoto deve produzir uma versão no mesmo documento,
+com proveniência da revisão. O [contrato nativo de versões](PAPERLESS_VERSIONS.md)
+foi verificado num único caso sintético QA: mesmo ID/OCR, nova revisão, permissões
+preservadas. Isso não certifica ainda o conector Drive ou a sua identidade.
+
 ## Onde se utiliza cada interface
 
 No **Paperless**, consultas os ficheiros importados, pesquisas texto, corriges

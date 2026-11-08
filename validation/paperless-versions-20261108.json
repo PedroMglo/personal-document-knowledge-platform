@@ -1,0 +1,22 @@
+{
+  "status": "PASS_BOUNDED_NATIVE_QA",
+  "date": "2026-11-08",
+  "paperless_version": "3.4.0",
+  "qa_endpoint": "http://127.0.0.1:18090",
+  "synthetic_documents": 1,
+  "versions_before": 1,
+  "versions_after": 2,
+  "same_root_id": true,
+  "same_ocr": true,
+  "metadata_revision_changed": true,
+  "latest_original_download_matches": true,
+  "owner_tags_acl_preserved": true,
+  "source_actor_visibility_unchanged": true,
+  "fixture_recoverably_trashed": true,
+  "production_writes": 0,
+  "pif_runs": 0,
+  "inference_calls": 0,
+  "drive_connector_validation": "NOT_RUN",
+  "minimal_publisher_identity_test": "NOT_RUN",
+  "consumer_production_image_updated": false
+}

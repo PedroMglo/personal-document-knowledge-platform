@@ -1,5 +1,14 @@
 # Validação E2E — IA exclusivamente local
 
+**Delta08-11:** commit diário `766528d` assinado/publicado, CI42430488112 PASS,
+PR draft#1 aberto sem merge nem promoção de produção. Um único caso nativo novo
+verificou versões no Paperless3.4.0: duas versões sintéticas, mesmo ID/OCR,
+permissões preservadas e mudança de revisão detetada. Fixture QA retirada da
+vista ativa; zero PIF/IA/produção nesse ensaio. Ver
+[recibo](validation/paperless-versions-20261108.json). A alteração do consumidor
+mantém o gate de reconciliação antes da adoção. PDF integral3h e Drive continuam
+sem aprovação E2E no runtime final; a preparação dev PIF não é um PASS real.
+
 **Fecho de repositório e interface, 07-11:** CI remoto completo e promoção da
 mesma imagem para `v0.3.0-rc.1` passaram, com tag SSH verificada. Ver
 [CI/CD](docs/CI_CD.md). A candidata não foi aplicada em produção. No Paperless,

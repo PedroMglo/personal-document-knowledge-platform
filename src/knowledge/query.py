@@ -15,6 +15,7 @@ class QueryService:
         self.registry = registry
         self.principal = principal
         self.verified = {}
+        self.verified_versions = {}
 
     def verified_arrays(self, permitted):
         return (
@@ -27,7 +28,7 @@ class QueryService:
         return {
             "source_system": "paperless-ngx",
             "paperless_document_id": document_id,
-            "paperless_version_id": None,
+            "paperless_version_id": self.verified_versions.get(document_id),
             "target_domain": domain.id,
             "routing_revision": domain.route_revision,
             "source_state": "active",
@@ -121,6 +122,7 @@ class QueryService:
                 ):
                     permitted.append(source["id"])
                     self.verified[source["id"]] = (doc.fingerprint, doc.metadata_revision)
+                    self.verified_versions[source["paperless_id"]] = doc.version_id
         finally:
             client.close()
         return permitted
