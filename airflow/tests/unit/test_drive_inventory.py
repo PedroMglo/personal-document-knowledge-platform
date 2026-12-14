@@ -1,12 +1,16 @@
 import copy
+import hashlib
 import unittest
-from unittest.mock import patch
+from io import BytesIO
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock, patch
 from urllib.parse import parse_qs
 
 from dlt.extract.exceptions import ResourceExtractionError
 from sources.pdkp_drive import (
     DRIVE_READONLY,
     FOLDER,
+    PDF,
     SHORTCUT,
     DriveAPI,
     DriveInventoryError,
@@ -123,3 +127,39 @@ class DriveInventoryTest(unittest.TestCase):
         with patch.object(DriveAPI, "_request", return_value=token):
             with self.assertRaises(DriveInventoryError):
                 DriveAPI("fixture-id", "fixture-secret", "fixture-refresh")
+
+    def test_download_checks_scoped_ancestry_and_version_before_and_after(self):
+        content = b"%PDF-1.7 fixture"
+        checksum = hashlib.sha256(content).hexdigest()
+        file = item("file-a", parent="child-folder", name="fixture.pdf", size=str(len(content)),
+                    capabilities={"canDownload": True}, sha256Checksum=checksum)
+        child = item("child-folder", mime_type=FOLDER)
+        root = {"id": ROOT, "mimeType": FOLDER, "trashed": False}
+        with patch.object(DriveAPI, "_request", return_value={"token_type": "Bearer", "access_token": "fixture",
+                                                             "scope": DRIVE_READONLY}):
+            api = DriveAPI("fixture-id", "fixture-secret", "fixture-refresh")
+        api.get = Mock(side_effect=[file, child, root, file, child, root])
+        api._opener = Mock()
+        api._opener.open.return_value = BytesIO(content)
+        with TemporaryDirectory() as working_dir:
+            options = {"folders": {ROOT, "child-folder"}, "staging_dir": working_dir, "max_bytes": 100}
+            with api.download(ROOT, "file-a", "12", **options) as payload:
+                self.assertEqual((payload.stream.read(), payload.sha256, payload.mime_type), (content, checksum, PDF))
+            self.assertEqual(len(api.get.call_args_list), 6)
+            self.assertEqual(api._opener.open.call_args.args[0].full_url,
+                             "https://www.googleapis.com/drive/v3/files/file-a?alt=media&supportsAllDrives=true")
+
+            api.get.reset_mock(side_effect=True)
+            api.get.side_effect = [dict(file, parents=["out-of-scope"])]
+            api._opener.reset_mock()
+            with self.assertRaisesRegex(DriveInventoryError, "outside the configured Drive tree"):
+                with api.download(ROOT, "file-a", "12", **options):
+                    self.fail("An out-of-scope file cannot be staged")
+            api._opener.open.assert_not_called()
+            self.assertEqual(api.get.call_count, 1)
+
+            api.get.side_effect = [file, child, root, dict(file, version="13")]
+            api._opener.open.return_value = BytesIO(content)
+            with self.assertRaisesRegex(DriveInventoryError, "revision or download permission changed"):
+                with api.download(ROOT, "file-a", "12", **options):
+                    self.fail("A file that changed during transfer cannot be published")

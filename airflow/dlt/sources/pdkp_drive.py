@@ -1,7 +1,13 @@
 """Bounded Drive inventory and the dlt resource that tracks observed revisions."""
 
+import hashlib
 import json
 import re
+from contextlib import contextmanager
+from dataclasses import dataclass
+from http.client import HTTPException
+from tempfile import TemporaryFile
+from typing import BinaryIO
 from urllib.error import URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -12,10 +18,33 @@ DRIVE_READONLY = "https://www.googleapis.com/auth/drive.readonly"
 GOOGLE_ID = re.compile(r"[A-Za-z0-9_-]+")
 SHA256 = re.compile(r"[A-Fa-f0-9]{64}")
 FILE_FIELDS = "id,mimeType,parents,trashed,version,sha256Checksum,capabilities(canDownload)"
+PDF = "application/pdf"
+JPEG = "image/jpeg"
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+EXPORT_TYPES = {
+    "application/vnd.google-apps.document": (PDF, "google-docs-pdf-v1"),
+    "application/vnd.google-apps.spreadsheet": (XLSX, "google-sheets-xlsx-v1"),
+}
+FILE_EXTENSIONS = {PDF: ".pdf", JPEG: ".jpg", XLSX: ".xlsx"}
 
 
 class DriveInventoryError(RuntimeError):
     pass
+
+
+class UnsupportedDocument(DriveInventoryError):
+    pass
+
+
+@dataclass(frozen=True)
+class DrivePayload:
+    stream: BinaryIO
+    title: str
+    mime_type: str
+    extension: str
+    sha256: str
+    size: int
+    export_policy: str = "original"
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -50,18 +79,96 @@ class DriveAPI:
         try:
             with self._opener.open(request, timeout=20) as response:
                 body = json.load(response)
-        except (URLError, OSError, ValueError):
+        except (URLError, OSError, HTTPException, ValueError):
             raise DriveInventoryError("Google API request failed") from None
         if not isinstance(body, dict):
             raise DriveInventoryError("Google API response is not an object")
         return body
 
-    def get(self, path: str, params: dict) -> dict:
-        request = Request(
+    def _drive_request(self, path: str, params: dict) -> Request:
+        return Request(
             f"https://www.googleapis.com/drive/v3/{path}?{urlencode(params)}",
             headers={"Authorization": f"Bearer {self._access_token}"},
         )
-        return self._request(request)
+
+    def get(self, path: str, params: dict) -> dict:
+        return self._request(self._drive_request(path, params))
+
+    def folders(self, root_id: str) -> frozenset[str]:
+        return folder_snapshot(self.get, root_id)[1]
+
+    def _revision(self, root_id: str, file_id: str, version: str, folders: frozenset[str]) -> dict:
+        item = self.get(f"files/{file_id}", {
+            "fields": FILE_FIELDS + ",name,size", "supportsAllDrives": "true",
+        })
+        if item.get("id") != file_id or item.get("trashed") is not False:
+            raise DriveInventoryError("Drive document identity is unavailable")
+        metadata = file_observation(item)
+        if metadata["drive_version"] != version or metadata["download_allowed"] is not True:
+            raise DriveInventoryError("Drive revision or download permission changed")
+        seen = {file_id}
+        current = item
+        while True:
+            parents = current.get("parents")
+            if not isinstance(parents, list) or len(parents) != 1:
+                raise DriveInventoryError("Document is outside the configured Drive tree")
+            parent_id = google_id(parents[0])
+            if parent_id not in folders:
+                raise DriveInventoryError("Document is outside the configured Drive tree")
+            if parent_id in seen:
+                raise DriveInventoryError("Drive returned a cyclic folder tree")
+            seen.add(parent_id)
+            current = self.get(f"files/{parent_id}", {
+                "fields": "id,mimeType,trashed,parents", "supportsAllDrives": "true",
+            })
+            if (current.get("id") != parent_id or current.get("mimeType") != FOLDER
+                    or current.get("trashed") is not False):
+                raise DriveInventoryError("The Drive parent folder is unavailable")
+            if parent_id == root_id:
+                return item
+
+    @contextmanager
+    def download(self, root_id: str, file_id: str, version: str, *, folders, staging_dir, max_bytes: int):
+        """Stage an authorized revision and verify it again before exposing the bytes."""
+        root_id, file_id = google_id(root_id), google_id(file_id)
+        if root_id == file_id or type(max_bytes) is not int or max_bytes < 1:
+            raise DriveInventoryError("Invalid Drive staging configuration")
+        revision = self._revision(root_id, file_id, version, folders)
+        native_type = revision["mimeType"]
+        export = EXPORT_TYPES.get(native_type)
+        if export is None and native_type not in {PDF, JPEG}:
+            raise UnsupportedDocument("Drive format requires review")
+        mime_type, export_policy = export or (native_type, "original")
+        if export:
+            request = self._drive_request(f"files/{file_id}/export", {"mimeType": mime_type})
+        else:
+            request = self._drive_request(f"files/{file_id}", {"alt": "media", "supportsAllDrives": "true"})
+        title = revision.get("name")
+        if not isinstance(title, str) or not title.strip():
+            raise DriveInventoryError("Drive returned an invalid document name")
+        digest = hashlib.sha256()
+        size = 0
+        with TemporaryFile(dir=staging_dir) as staged:
+            try:
+                with self._opener.open(request, timeout=30) as response:
+                    while chunk := response.read(64 * 1024):
+                        size += len(chunk)
+                        if size > max_bytes:
+                            raise DriveInventoryError("Drive payload exceeds the configured archive size")
+                        digest.update(chunk)
+                        staged.write(chunk)
+            except (URLError, OSError, HTTPException):
+                raise DriveInventoryError("Drive download or export failed") from None
+            data_hash = digest.hexdigest()
+            if not size or (not export and revision.get("size") != str(size)):
+                raise DriveInventoryError("Drive payload could not be verified against its size")
+            expected_hash = revision.get("sha256Checksum")
+            if not export and expected_hash and data_hash != expected_hash.lower():
+                raise DriveInventoryError("Drive payload checksum mismatch")
+            if self._revision(root_id, file_id, version, folders) != revision:
+                raise DriveInventoryError("Drive document changed during transfer")
+            staged.seek(0)
+            yield DrivePayload(staged, title, mime_type, FILE_EXTENSIONS[mime_type], data_hash, size, export_policy)
 
 
 def google_id(value: object) -> str:
@@ -98,7 +205,7 @@ def children(get, folder_id: str, drive_id: str | None):
         params["pageToken"] = token
 
 
-def observe_folder(get, folder_id: str) -> dict[str, dict]:
+def folder_snapshot(get, folder_id: str) -> tuple[dict[str, dict], frozenset[str]]:
     """Read only the configured tree. Complete every page before producing output."""
     folder_id = google_id(folder_id)
     root = get(f"files/{folder_id}", {
@@ -110,6 +217,7 @@ def observe_folder(get, folder_id: str) -> dict[str, dict]:
     drive_id = google_id(root["driveId"]) if "driveId" in root else None
     pending = [folder_id]
     seen = {folder_id}
+    folders = {folder_id}
     files = {}
     while pending:
         parent = pending.pop()
@@ -123,9 +231,14 @@ def observe_folder(get, folder_id: str) -> dict[str, dict]:
             mime_type = item.get("mimeType")
             if mime_type == FOLDER:
                 pending.append(file_id)
+                folders.add(file_id)
             elif mime_type != SHORTCUT:
                 files[file_id] = file_observation(item)
-    return files
+    return files, frozenset(folders)
+
+
+def observe_folder(get, folder_id: str) -> dict[str, dict]:
+    return folder_snapshot(get, folder_id)[0]
 
 
 def file_observation(item: dict) -> dict:
@@ -133,7 +246,7 @@ def file_observation(item: dict) -> dict:
     mime_type = item.get("mimeType")
     checksum = item.get("sha256Checksum")
     capabilities = item.get("capabilities", {})
-    if (not isinstance(version, str) or not re.fullmatch(r"[0-9]+", version)
+    if (not isinstance(version, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", version)
             or not isinstance(mime_type, str) or not mime_type
             or (checksum is not None and (not isinstance(checksum, str) or not SHA256.fullmatch(checksum)))
             or not isinstance(capabilities, dict)
