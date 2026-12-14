@@ -47,3 +47,15 @@ def test_status_requires_the_deployed_production_bundle_and_all_five_dags(tmp_pa
     ):
         receipt.write_text(json.dumps(deployment | changed))
         assert status.deployment_status(receipt)["ready"] is False
+
+
+def test_status_counts_older_pending_copies_after_verifying_the_latest(tmp_path):
+    journal = tmp_path / "backup.json"
+    journal.write_text(json.dumps({"released": True, "environment": "prd", "release": RELEASE,
+                                   "archive": {"name": ARCHIVE, "sha256": DIGEST},
+                                   "independent_copy": {"status": "COPY_VERIFIED", "archive": ARCHIVE,
+                                                        "sha256": DIGEST, "filesystem_uuid": "fixture"},
+                                   "pending_copies": [{"name": ARCHIVE.replace("1214", "1213"), "sha256": DIGEST}]}))
+    result = status.backup_status(journal, RELEASE, now=NOW)
+    assert result["offsite_verified"] is True
+    assert result["pending_independent_copies"] == 1

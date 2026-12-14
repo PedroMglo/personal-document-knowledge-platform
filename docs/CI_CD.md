@@ -100,6 +100,9 @@ Aplicar separadamente as migrações revistas. O [procedimento de corte](../airf
 descreve o manifesto da aplicação, a janela Airflow e a reposição da API e do MCP.
 O manifesto aponta para a diretoria absoluta do candidato. A promoção cruza o
 commit e o ID verificados do artefacto com a imagem local e a janela do gestor.
+Depois dos healthchecks, verifica dentro do container da API que a identidade
+da aplicação lê o catálogo ativo e as vistas Airflow de cada domínio. Se a
+verificação falhar, aplica o rollback previsto para aquela janela.
 A instalação no ambiente GPU usa o ID `inference_image_id` do mesmo candidato
 como `KNOWLEDGE_INFERENCE_IMAGE` depois da aprovação do canal privado.
 

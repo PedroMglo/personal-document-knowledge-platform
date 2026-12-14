@@ -57,9 +57,10 @@ def settings(domain: str, database: str, *, index=False):
         raise AirflowFailException("PDKP domain state or dlt runtime is unavailable")
     private = access_path(domain, "reconcile_secrets")
     policy = private_json(private, "policy.json").get("policy")
-    sensitivity = "technical" if domain == "home" else "restricted"
+    # The registered catalogue policy decides which sensitivity personal uses.
+    allowed_sensitivities = {"home": ("technical",), "personal": ("technical", "restricted")}.get(domain, ())
     if (not isinstance(policy, dict) or policy.get("domain_id") != domain or policy.get("database") != database
-            or policy.get("sensitivity") != sensitivity):
+            or policy.get("sensitivity") not in allowed_sensitivities):
         raise AirflowFailException("PDKP routing policy does not match the reviewed domain")
     if index:
         profile = {**profile, "max_index_documents": workload["max_index_documents"],
@@ -224,7 +225,7 @@ def triggering_loads(context, routes: Asset, upstream_dag: str) -> list[str]:
                 if getattr(event.source_dag_run, "dag_id", None) == upstream_dag]
     if not matching:
         raise AirflowSkipException("PDKP needs a verified domain route event")
-    event = max(matching, key=lambda match: match.timestamp)
+    event = max(matching, key=lambda match: (match.timestamp, match.id))
     loads = event.extra.get("load_ids")
     passed = event.extra.get("tests_passed")
     if (not isinstance(loads, list) or not loads or any(
@@ -355,7 +356,10 @@ def make_index_dag(domain: str):
                 if result.get("batch_id") != receipt["batch_id"] or type(result.get("already_active")) is not bool:
                     raise RuntimeError("PDKP did not confirm the requested index publication")
                 if not result["already_active"]:
-                    for dataset in (publications, sources, control):
+                    outlet_events[published_output].add(publications, extra={
+                        "published": 1, "batch_id": receipt["batch_id"], "candidate_load_id": receipt["load_id"],
+                    })
+                    for dataset in (sources, control):
                         outlet_events[published_output].add(dataset, extra={"published": 1})
 
             publish(target, quality(target, stage(target)))

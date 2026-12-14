@@ -7,7 +7,7 @@ from pdkp_ai.model_policy import EMBEDDING_DIMENSIONS, EMBEDDING_MODEL, MODELS
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
-from knowledge.catalogue import register_airflow_domains, register_domains
+from knowledge.catalogue import register_airflow_domains, register_domains, validate_airflow_registry
 from knowledge.config import Registry
 from knowledge.db import ROOT, bootstrap_airflow, migrate
 from scripts import register_airflow_catalogue
@@ -40,17 +40,23 @@ def registry_config(database):
     ]}
 
 
-@pytest.mark.parametrize("existing", [False, True])
-def test_native_registry_preserves_routes_and_rejects_stale_policy(tmp_path, monkeypatch, capsys, existing):
-    database = "catalogue_airflow_upgraded" if existing else "catalogue_airflow_fresh"
+@pytest.mark.parametrize("layout", ["fresh", "upgraded"])
+@pytest.mark.parametrize("personal_sensitivity", ["technical", "restricted"])
+def test_native_registry_preserves_routes_and_rejects_stale_policy(
+    tmp_path, monkeypatch, capsys, layout, personal_sensitivity,
+):
+    database = f"catalogue_airflow_{layout}_{personal_sensitivity}"
     admin = os.environ["PDKP_CUTOVER_DSN"]
     with psycopg.connect(admin, autocommit=True) as conn:
         conn.execute(sql.SQL("CREATE DATABASE {} TEMPLATE template0").format(sql.Identifier(database)))
     dsn = make_conninfo(admin, dbname=database)
     desired = registry_config(database)
-    if existing:
+    if personal_sensitivity == "technical":
+        desired["domains"][1].update(sensitivity="technical", allow_restricted=False,
+                                     route={"require_all_tags": ["Pessoal"], "approved_owner_ids": [7]})
+    if layout == "upgraded":
         migrate(dsn, database, sorted((ROOT / "db/control").glob("*.sql")))
-        original = registry_config(database)
+        original = Registry.model_validate(desired).model_dump()
         original["domains"][0]["embedding"] = {"revision": "b" * 40}
         register_domains(Registry.model_validate(original), dsn=dsn)
         with pytest.raises(ValueError, match="increased route_revision"):
@@ -68,6 +74,9 @@ def test_native_registry_preserves_routes_and_rejects_stale_policy(tmp_path, mon
     assert json.loads(capsys.readouterr().out) == {"domains": ["home", "personal"]}
 
     with psycopg.connect(dsn) as conn:
+        assert conn.execute("SELECT configuration->>'sensitivity' FROM public.domains WHERE id='personal'").fetchone() == (
+            personal_sensitivity,
+        )
         conn.execute("INSERT INTO public.document_routes(domain_id,paperless_id,state) VALUES ('home',11,'active')")
         conn.execute("""
             UPDATE public.domains SET last_paperless_scan_at=now(),last_paperless_scan_load_id='observed',
@@ -112,3 +121,11 @@ def test_native_registry_preserves_routes_and_rejects_stale_policy(tmp_path, mon
         """).fetchone() == ("observed", False, ["Casa", "Outra"])
         assert conn.execute("SELECT enabled FROM public.domains WHERE id='personal'").fetchone() == (False,)
         assert conn.execute("SELECT * FROM public.knowledge_migrations ORDER BY name").fetchall() == history
+
+
+def test_airflow_registration_rejects_restricted_home():
+    config = registry_config("catalogue_airflow")
+    personal = config["domains"][1]
+    config["domains"][0].update(sensitivity=personal["sensitivity"], allow_restricted=True, route=personal["route"])
+    with pytest.raises(ValueError, match="reviewed Airflow domains"):
+        validate_airflow_registry(Registry.model_validate(config))

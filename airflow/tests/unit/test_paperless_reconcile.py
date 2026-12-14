@@ -1,10 +1,12 @@
 import sys
 import unittest
+from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+from uuid import uuid4
 
 from airflow.sdk import Asset
 from airflow.sdk.exceptions import AirflowFailException, AirflowSkipException
@@ -14,8 +16,8 @@ with patch("pdkp_airflow.deployment.project_for", return_value=approved_project(
     from dags.ingestion import paperless_reconcile as reconcile
 
 
-def route_event(dag_id, load_ids, timestamp):
-    return SimpleNamespace(source_dag_run=SimpleNamespace(dag_id=dag_id), timestamp=timestamp,
+def route_event(dag_id, load_ids, timestamp, *, event_id=1):
+    return SimpleNamespace(id=event_id, source_dag_run=SimpleNamespace(dag_id=dag_id), timestamp=timestamp,
                            extra={"load_ids": load_ids, "tests_passed": 3})
 
 
@@ -66,6 +68,24 @@ class PaperlessReconcileDagTest(unittest.TestCase):
             with self.assertRaises(AirflowFailException):
                 reconcile.postgres("home", "inventory", "pdkp_airflow_conformance_home")
         provider.assert_called_once_with("pdkp_home_inventory")
+
+    def test_domain_settings_accept_catalogued_personal_sensitivity(self):
+        profile = {"dlt_python": sys.executable}
+        with (patch.object(reconcile.DEPLOYMENT, "runtime", return_value=(profile, {})),
+              patch.object(reconcile, "access_path", return_value=self.state),
+              patch.object(reconcile, "private_json") as private):
+            for domain, sensitivity, allowed in (("home", "technical", True), ("home", "restricted", False),
+                                                 ("personal", "technical", True), ("personal", "restricted", True),
+                                                 ("personal", "unreviewed", False)):
+                with self.subTest(domain=domain, sensitivity=sensitivity):
+                    database = reconcile.DOMAIN_TARGETS[domain][2]
+                    policy = {"domain_id": domain, "database": database, "sensitivity": sensitivity}
+                    private.return_value = {"policy": policy}
+                    if allowed:
+                        self.assertEqual(reconcile.settings(domain, database)[-1], policy)
+                    else:
+                        with self.assertRaisesRegex(AirflowFailException, "reviewed domain"):
+                            reconcile.settings(domain, database)
 
     def test_paperless_keeps_network_destination_and_lineage_scope_separate(self):
         project = approved_project()
@@ -156,6 +176,34 @@ class PaperlessReconcileDagTest(unittest.TestCase):
                 self.assertIs(task._pre_execute_hook, reconcile.assert_resources_ready)
             self.assertFalse(dag.get_task("deliver.publish").do_xcom_push)
 
+    def test_only_a_new_index_publication_emits_the_opaque_batch_receipt(self):
+        dag = reconcile.make_index_dag("home")
+        task = dag.get_task("deliver.publish")
+        target = reconcile.DOMAIN_TARGETS["home"]
+        routes = Asset(f"{reconcile.postgres_namespace(target)}/pdkp_models/paperless_current_routes")
+        event = route_event(self.home.dag_id, ["scan-1"], datetime.now(UTC))
+        context = {"run_id": "asset-run", "triggering_asset_events": {routes: [event]}}
+        settings = ({}, Path(sys.executable), self.state, self.state, {})
+        receipt = {"batch_id": str(uuid4()), "load_id": "123.4"}
+        sink = Mock()
+        outlets = defaultdict(lambda: sink)
+        with (patch.object(reconcile, "get_current_context", return_value=context),
+              patch.object(reconcile, "settings", return_value=settings),
+              patch.object(reconcile, "paperless_reader", return_value={}),
+              patch.object(reconcile, "private_json", return_value={"page_policy": {}}),
+              patch.object(reconcile, "postgres", return_value={}),
+              patch.object(reconcile, "run_module", return_value={"batch_id": receipt["batch_id"], "already_active": True})
+              as run):
+            task.python_callable("mapped", receipt, outlet_events=outlets)
+            sink.add.assert_not_called()
+            run.return_value["already_active"] = False
+            task.python_callable("mapped", receipt, outlet_events=outlets)
+        events = {".".join(call.args[0].uri.rsplit("/", 2)[-2:]): call.kwargs["extra"]
+                  for call in sink.add.call_args_list}
+        self.assertEqual(events, {"ingestion.index_publications": {"published": 1, "batch_id": receipt["batch_id"],
+                                                                 "candidate_load_id": receipt["load_id"]},
+                                  "documents.sources": {"published": 1}, "public.document_routes": {"published": 1}})
+
     def test_stage_logs_only_structured_progress_from_the_private_worker(self):
         scripts = self.state / "scripts"
         scripts.mkdir()
@@ -174,10 +222,10 @@ class PaperlessReconcileDagTest(unittest.TestCase):
         uri = "postgres://example/home/models/routes"
         upstream = "pdkp.home.reconcile_paperless"
         now = datetime.now(UTC)
-        latest = route_event(upstream, ["new.1"], now)
-        earlier = route_event(upstream, ["old.1"], now - timedelta(seconds=1))
+        latest = route_event(upstream, ["new.1"], now, event_id=2)
+        earlier = route_event(upstream, ["old.1"], now, event_id=1)
         unrelated = route_event("pdkp.personal.reconcile_paperless", ["other.1"], now + timedelta(seconds=1))
-        context = {"triggering_asset_events": {Asset(uri): [latest, earlier, unrelated]}}
+        context = {"triggering_asset_events": {Asset(uri): [earlier, latest, unrelated]}}
         self.assertEqual(reconcile.triggering_loads(context, Asset(uri), upstream), ["new.1"])
         with self.assertRaises(AirflowSkipException):
             reconcile.triggering_loads({}, Asset(uri), upstream)

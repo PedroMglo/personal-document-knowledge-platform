@@ -2,8 +2,12 @@
 
 import argparse
 import os
+import sys
+
+import psycopg
 
 from .config import Registry
+from .db import connection
 from .runtime_secrets import load_runtime_secrets
 
 
@@ -30,6 +34,26 @@ def run_http(registry: Registry, service: str, port: int):
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning", access_log=False)
 
 
+def check_index_readiness(registry: Registry):
+    enabled = [domain for domain in registry.domains if domain.enabled]
+    with connection(os.environ[registry.control_dsn_env]) as conn:
+        conn.execute("SET TRANSACTION READ ONLY")
+        if conn.execute("SELECT current_database() AS name").fetchone()["name"] != registry.control_database:
+            raise ValueError("The serving DSN does not address the reviewed Knowledge catalogue")
+        active = {row["id"]: (row["database_name"], row["route_revision"]) for row in conn.execute(
+            "SELECT id,database_name,route_revision FROM public.domains WHERE enabled"
+        )}
+        if active != {domain.id: (domain.database, domain.route_revision) for domain in enabled}:
+            raise ValueError("The serving registry does not match the enabled Knowledge catalogue")
+        conn.execute("SELECT domain_id,paperless_id,index_batch_id FROM public.document_routes LIMIT 0")
+    for domain in enabled:
+        with connection(domain.dsn()) as conn:
+            conn.execute("SET TRANSACTION READ ONLY")
+            conn.execute("SELECT paperless_id,metadata_revision,index_batch_id FROM documents.sources LIMIT 0")
+            conn.execute("SELECT id,source_id FROM documents.airflow_chunks LIMIT 0")
+            conn.execute("SELECT chunk_id,model_key FROM search.airflow_embeddings LIMIT 0")
+
+
 def main():
     load_runtime_secrets()
     if os.environ.setdefault("KNOWLEDGE_INDEX_ORCHESTRATOR", "airflow") != "airflow":
@@ -39,8 +63,17 @@ def main():
     services = parser.add_subparsers(dest="service", required=True)
     for name, port in (("serve", 18081), ("mcp-http", 18082)):
         services.add_parser(name).add_argument("--port", type=int, default=port)
+    services.add_parser("check-index", help="Verify catalogue and Airflow index access using the serving identity")
     args = parser.parse_args()
-    run_http(Registry.load(args.config), args.service, args.port)
+    registry = Registry.load(args.config)
+    if args.service == "check-index":
+        try:
+            check_index_readiness(registry)
+        except (KeyError, ValueError, psycopg.Error) as error:
+            print(f"Knowledge index readiness failed ({type(error).__name__})", file=sys.stderr)
+            raise SystemExit(1) from None
+        return
+    run_http(registry, args.service, args.port)
 
 
 if __name__ == "__main__":

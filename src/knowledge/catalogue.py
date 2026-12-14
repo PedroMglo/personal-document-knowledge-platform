@@ -9,14 +9,17 @@ from .config import Domain, Registry
 from .db import connection
 from .embeddings import model_key
 
-AIRFLOW_DOMAINS = {"home": ("home", "technical"), "personal": ("generic", "restricted")}
+AIRFLOW_ADAPTERS = {"home": "home", "personal": "generic"}
 
 
 def validate_airflow_registry(registry: Registry):
     if not registry.domains or any(
         domain.database == registry.control_database or (
-            domain.enabled and (AIRFLOW_DOMAINS.get(domain.id) != (domain.adapter, domain.sensitivity)
-                                or model_key(domain.embedding) != EMBEDDING_KEY)
+            domain.enabled and (
+                AIRFLOW_ADAPTERS.get(domain.id) != domain.adapter
+                or (domain.id == "home" and domain.sensitivity != "technical")
+                or model_key(domain.embedding) != EMBEDDING_KEY
+            )
         )
         for domain in registry.domains
     ):

@@ -94,6 +94,26 @@ def test_backup_stops_only_reviewed_services_and_releases_airflow_after_readines
     assert cycle.run_cycle(manifest, journal, maintenance, recover=True) == {"status": "NO_PENDING_BACKUP"}
 
 
+@pytest.mark.parametrize("already_copied", [False, True])
+def test_next_capture_preserves_archives_waiting_for_the_independent_copy(operation, already_copied):
+    manifest, services, events, journal, maintenance, args = operation
+    older = {"name": "pdkp-20261212T031500123456Z.enc", "sha256": "d" * 64}
+    previous = {"name": "pdkp-20261213T031500123456Z.enc", "sha256": "e" * 64}
+    state = {"released": True, "archive": previous, "pending_copies": [older]}
+    if already_copied:
+        state["independent_copy"] = {"status": "COPY_VERIFIED", "archive": previous["name"],
+                                     "sha256": previous["sha256"], "filesystem_uuid": "fixture"}
+    journal.write_text(json.dumps(state))
+
+    cycle.run_cycle(manifest, journal, maintenance, **args)
+
+    record = json.loads(journal.read_text())
+    assert record["archive"]["name"] == "fixture.enc"
+    assert record["pending_copies"] == ([older] if already_copied else [older, previous])
+    assert record["released"] and events[-1] == "leave"
+    assert all(cycle.ready(service) for service in services.values())
+
+
 def test_unverified_worker_state_never_opens_the_backup_window(operation, monkeypatch):
     manifest, services, events, journal, maintenance, args = operation
     absent = Mock(side_effect=ValueError("worker volumes unavailable"))

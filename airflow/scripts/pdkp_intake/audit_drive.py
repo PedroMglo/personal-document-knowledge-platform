@@ -13,10 +13,11 @@ from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit
 
 import psycopg2
+from pdkp_intake.ledger import publication_correlation
 from pdkp_intake.paperless import ArchiveError, ArchivePolicy, PaperlessArchive
 from psycopg2.extensions import parse_dsn
 from psycopg2.extras import RealDictCursor
-from sources.pdkp_drive import EXPORT_TYPES, JPEG, PDF
+from sources.pdkp_drive import EXPORT_TYPES, JPEG, PDF, DriveInventoryError, google_id
 
 DRIVE_DAG = "pdkp.documents.drive_archive"
 ARCHIVE_FORMATS = {PDF: (PDF, "original"), JPEG: (JPEG, "original"), **EXPORT_TYPES}
@@ -30,13 +31,14 @@ def archive_snapshot(connection):
         cur.execute("""
             WITH receipt AS (
                 SELECT DISTINCT ON (file_id) file_id, drive_version, source_mime_type, archive_mime_type, export_policy,
-                    sha256, policy_hash, root_id, version_id, completed_at
+                    sha256, byte_count, policy_hash, correlation, root_id, version_id, completed_at
                 FROM pdkp_archive.drive_publications WHERE completed_at IS NOT NULL
                 ORDER BY file_id, drive_version DESC
             )
             SELECT file_id, i.visibility, i.drive_version::text AS observed_revision, i.mime_type, i.download_allowed,
                    i.source_sha256, r.drive_version::text AS archived_revision, r.source_mime_type, r.archive_mime_type,
-                   r.export_policy, r.sha256, r.policy_hash, r.root_id, r.version_id, r.completed_at
+                   r.export_policy, r.sha256, r.byte_count, r.policy_hash, r.correlation,
+                   r.root_id, r.version_id, r.completed_at
             FROM pdkp_raw.drive_inventory AS i FULL JOIN receipt AS r USING (file_id)
             ORDER BY file_id
         """)
@@ -79,9 +81,11 @@ def archive_check(archive, row):
     if archive.latest_version(doc) != (row["version_id"], row["sha256"]):
         raise ArchiveError("The current Paperless version differs from the verified receipt")
     archive.verify_archive(row["root_id"], row["version_id"], row["sha256"])
+    archive.verify_original(row["root_id"], row["version_id"], row["sha256"], row["byte_count"])
 
 
-def audit_archive(snapshot, archive, interval):
+def audit_archive(snapshot, archive, interval, *, folder_id):
+    folder_id = google_id(folder_id)
     rows, pending = snapshot
     counts = Counter()
     issues = [{**entry, "issue": "pending_publication"} for entry in pending]
@@ -100,6 +104,10 @@ def audit_archive(snapshot, archive, interval):
         if row["completed_at"] is None:
             if scope == "eligible":
                 issues.append({**identity, "issue": "missing_receipt"})
+            continue
+        if row["correlation"] != publication_correlation(folder_id, row["file_id"], row["archived_revision"],
+                                                         row["sha256"], row["policy_hash"]):
+            issues.append({**identity, "issue": "receipt_outside_approved_folder"})
             continue
         try:
             archive_check(archive, row)
@@ -160,18 +168,20 @@ def main():
         if hashlib.sha256(args.deployment_receipt.read_bytes()).hexdigest() != deployment_sha:
             raise ValueError("The effective deployment receipt changed since lineage collection")
         config = json.loads(args.policy.read_bytes())
+        folder_id = google_id(config["drive_folder_id"])
         dsn = os.environ[args.dsn_env]
         verify_targets(targets, dsn, config["paperless"]["base"])
         snapshot = read_snapshot(dsn)
         with closing(PaperlessArchive(**config["paperless"], token=os.environ[args.token_env],
                                       policy=ArchivePolicy(**config["policy"]))) as archive:
-            result = audit_archive(snapshot, archive, interval)
+            result = audit_archive(snapshot, archive, interval, folder_id=folder_id)
         if (snapshot != read_snapshot(dsn) or args.evidence.read_bytes() != evidence
                 or hashlib.sha256(args.deployment_receipt.read_bytes()).hexdigest() != deployment_sha):
             raise ValueError("Archive inputs changed during collection")
         snapshot_bytes = json.dumps(snapshot, sort_keys=True, separators=(",", ":"), default=str).encode()
-        report = {**result, "version": 1, "environment": "production", "release": release, "dag_run_id": run,
+        report = {**result, "version": 2, "environment": "production", "release": release, "dag_run_id": run,
                   "evidence_sha256": hashlib.sha256(evidence).hexdigest(),
+                  "folder_id_sha256": hashlib.sha256(folder_id.encode()).hexdigest(),
                   "snapshot_sha256": hashlib.sha256(snapshot_bytes).hexdigest(),
                   "observed_at": datetime.now(UTC).isoformat()}
         with NamedTemporaryFile(mode="w", dir=args.output.parent, prefix=".archive-audit-", delete=False) as stream:
@@ -189,7 +199,7 @@ def main():
                     os.close(directory)
             finally:
                 temporary.unlink(missing_ok=True)
-    except (OSError, ValueError, KeyError, TypeError, psycopg2.Error, ArchiveError) as error:
+    except (OSError, ValueError, KeyError, TypeError, psycopg2.Error, ArchiveError, DriveInventoryError) as error:
         parser.exit(2, f"Drive audit unavailable ({type(error).__name__})\n")
     print(json.dumps({key: result[key] for key in ("status", "counts", "current_receipts_completed_in_run")}))
     return int(result["status"] != "PASS")

@@ -52,16 +52,18 @@ def seed(dsn, control_database):
          "embedding": embedding},
     ]}
     registry = Registry.model_validate(config)
-    home_dsn = make_conninfo(dsn, dbname=home_database)
+    domain_dsns = {domain.dsn_env: make_conninfo(dsn, dbname=domain.database) for domain in registry.domains}
     with psycopg.connect(dsn, autocommit=True) as conn:
-        conn.execute(sql.SQL("CREATE DATABASE {} TEMPLATE template0").format(sql.Identifier(home_database)))
+        for domain in registry.domains:
+            conn.execute(sql.SQL("CREATE DATABASE {} TEMPLATE template0").format(sql.Identifier(domain.database)))
     bootstrap_airflow(dsn, control_database, "control")
-    bootstrap_airflow(home_dsn, home_database, "home")
+    for domain in registry.domains:
+        bootstrap_airflow(domain_dsns[domain.dsn_env], domain.database, domain.id)
     register_airflow_domains(registry, dsn)
 
     home = registry.domain("home")
     model = model_key(home.embedding)
-    with connection(dsn) as control, connection(home_dsn) as domain:
+    with connection(dsn) as control, connection(domain_dsns[home.dsn_env]) as domain:
         control.execute("""
             UPDATE public.domains SET last_paperless_scan_at=now(),last_paperless_scan_load_id='ci-load',
                 last_paperless_scan_route_revision=route_revision
@@ -94,7 +96,7 @@ def seed(dsn, control_database):
                 VALUES (%s,%s,0,1,%s,repeat('c',64),repeat('d',64),array_fill(1::real,ARRAY[1024])::public.vector)
             """, (BATCH, UUID(int=102), doc.content))
             domain.execute("UPDATE documents.sources SET index_batch_id=%s WHERE id=%s", (BATCH, source_id))
-    return config, home_dsn
+    return config, domain_dsns
 
 
 @contextmanager

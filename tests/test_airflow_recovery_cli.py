@@ -1,6 +1,7 @@
 import json
 import sys
 from subprocess import CompletedProcess
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -60,6 +61,38 @@ def test_copy_receipt_records_the_digest_verified_on_the_mounted_filesystem(tmp_
                "sha256": digest, "filesystem_uuid": "test-filesystem"}
     assert json.loads(capsys.readouterr().out) == receipt
     assert json.loads(journal.read_text()) == saved_capture | {"independent_copy": receipt}
+
+
+def test_copy_cycle_keeps_progress_when_an_older_copy_must_retry(tmp_path, monkeypatch):
+    journal = tmp_path / "journal.json"
+    latest, older, remaining = (
+        {"name": f"pdkp-202612{day}T031500123456Z.enc", "sha256": digest * 64}
+        for day, digest in ((14, "a"), (12, "b"), (13, "c"))
+    )
+    capture = {"released": True, "archive": latest}
+    journal.write_text(json.dumps(capture | {"pending_copies": [older, remaining]}))
+    args = SimpleNamespace(journal=journal, output=tmp_path, mount=tmp_path / "external",
+                           filesystem_uuid="fixture", project_directory="pdkp")
+    calls = []
+
+    def copy(archive, mount, *, expected_sha256, **kwargs):
+        calls.append((archive.name, expected_sha256))
+        if archive.name == remaining["name"] and len(calls) == 3:
+            raise OSError("Destination became unavailable")
+        return mount / kwargs["project_directory"] / archive.name
+
+    monkeypatch.setattr(airflow_recovery, "copy_to_mount", copy)
+    with pytest.raises(OSError, match="unavailable"):
+        airflow_recovery.copy_completed_cycle(args)
+    assert calls == [(item["name"], item["sha256"]) for item in (latest, older, remaining)]
+    record = json.loads(journal.read_text())
+    assert record["independent_copy"]["archive"] == latest["name"]
+    assert record["pending_copies"] == [remaining]
+
+    result = airflow_recovery.copy_completed_cycle(args)
+    assert calls[3:] == [(item["name"], item["sha256"]) for item in (latest, remaining)]
+    assert result == record["independent_copy"] | {"recovered_pending_copies": 1}
+    assert json.loads(journal.read_text()) == capture | {"independent_copy": record["independent_copy"]}
 
 
 def test_restore_receipt_records_the_archive_release_and_environment(tmp_path, monkeypatch, capsys):

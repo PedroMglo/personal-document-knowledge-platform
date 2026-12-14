@@ -1,6 +1,5 @@
 """Publish Drive revisions and reconcile uncertain Paperless responses."""
 
-import hashlib
 import json
 import sys
 from collections import Counter
@@ -8,7 +7,7 @@ from contextlib import closing
 from pathlib import Path
 
 import psycopg2
-from pdkp_intake.ledger import Ledger
+from pdkp_intake.ledger import Ledger, publication_correlation
 from pdkp_intake.paperless import ArchiveError, ArchivePolicy, PaperlessArchive
 from sources.pdkp_drive import DriveAPI, DriveInventoryError, UnsupportedDocument
 
@@ -73,8 +72,7 @@ def start_publication(ledger, archive, drive, folder_id, folders, revision, stag
                 if archive.latest_version(root) != (previous.version_id, previous.sha256):
                     raise ArchiveError("Paperless has diverged from the saved document mapping")
                 archive.verify_archive(previous.root_id, previous.version_id, previous.sha256)
-            binding = [folder_id, file_id, version, payload.sha256, archive.policy_hash]
-            correlation = hashlib.sha256(json.dumps(binding, separators=(",", ":")).encode()).hexdigest()
+            correlation = publication_correlation(folder_id, file_id, version, payload.sha256, archive.policy_hash)
             reuse = previous is not None and previous.sha256 == payload.sha256
             ledger.prepare(revision, payload, archive.policy_hash, correlation, previous, reuse_version=reuse)
             if reuse:

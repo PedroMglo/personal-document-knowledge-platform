@@ -1,5 +1,5 @@
 from copy import deepcopy
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -107,3 +107,79 @@ def test_drive_archive_can_confirm_the_unchanged_inventory_on_a_later_run(monkey
     earlier["end_date"] = "2026-12-14T02:01:00Z"
     with pytest.raises(evidence.EvidenceError, match="must precede"):
         evidence.drive_lineage(None, None, archive, release, "inventory", raw, receipts, paperless)
+
+
+def test_index_publication_requires_a_native_asset_event_for_the_mapped_lineage():
+    dag = evidence.INDEX["home"]
+    run = {"dag_run_id": "asset_triggered__scheduled", "start_date": "2026-12-14T01:00:00Z",
+           "end_date": "2026-12-14T01:40:00Z"}
+    target = "postgres://fixture:5432/home/ingestion/index_publications"
+    event = {"id": 27, "uri": target, "source_dag_id": dag, "source_run_id": run["dag_run_id"],
+             "source_task_id": "deliver.publish", "source_map_index": 4, "timestamp": "2026-12-14T01:36:00Z",
+             "source_region_id": str(UUID(int=0)), "source_region_index": -1,
+             "extra": {"batch_id": str(uuid4()), "candidate_load_id": "123.4"}}
+    key = (None, 4)
+    publish_key = (*key, event["extra"]["batch_id"], event["extra"]["candidate_load_id"])
+    stages = {f"deliver.{item}": {key: {"marquez_run_id": str(uuid4())}} for item in ("stage", "quality")}
+    stages["deliver.publish"] = {publish_key: {"marquez_run_id": str(uuid4())}}
+
+    def airflow(path):
+        assert path.startswith(f"/api/v2/assets/events?source_dag_id={dag}&source_run_id={run['dag_run_id']}")
+        return {"asset_events": [event]}
+
+    (record,) = evidence.index_publication_events(airflow, dag, run, target, stages).values()
+    assert record == {"asset_event_id": 27, "map_index": 4, "region_index": None, **event["extra"],
+                      "marquez_runs": {"deliver.stage": stages["deliver.stage"][key]["marquez_run_id"],
+                                       "deliver.quality": stages["deliver.quality"][key]["marquez_run_id"],
+                                       "deliver.publish": stages["deliver.publish"][publish_key]["marquez_run_id"]}}
+    for changed in ({"source_run_id": "old-run"}, {"source_map_index": 3}, {"uri": target.replace("home", "personal")},
+                    {"extra": event["extra"] | {"candidate_load_id": "other.4"}},
+                    {"extra": event["extra"] | {"batch_id": str(uuid4())}}):
+        with pytest.raises(evidence.EvidenceError, match="publication receipt"):
+            evidence.index_publication_events(lambda _: {"asset_events": [event | changed]}, dag, run, target, stages)
+    with pytest.raises(evidence.EvidenceError, match="outside the selected execution"):
+        evidence.index_publication_events(lambda _: {"asset_events": [event | {"timestamp": "2026-12-14T00:36:00Z"}]},
+                                          dag, run, target, stages)
+    with pytest.raises(evidence.EvidenceError, match="ambiguous publication"):
+        evidence.index_publication_events(lambda _: {"asset_events": [event, event | {"id": 28}]}, dag, run, target, stages)
+
+
+def test_publish_lineage_distinguishes_two_attempts_for_the_same_mapped_item():
+    dag = evidence.INDEX["home"]
+    root, version, original, rerun = (str(uuid4()) for _ in range(4))
+    job = {"namespace": evidence.NAMESPACE, "name": dag}
+    dataset = ("postgres://fixture:5432", "home.ingestion.index_publications")
+    uri = "postgres://fixture:5432/home/ingestion/index_publications"
+    selected = {"marquez_run_id": root, "dag_run_id": "selected", "dag_version_ids": [version]}
+    receipt = {"batch_id": str(uuid4()), "candidate_load_id": "first.1"}
+    completed = {"id": original, "state": "COMPLETED", "jobVersion": {**job, "name": f"{dag}.deliver.publish"},
+                 "facets": {"airflow": {"dagRun": {"dag_id": dag, "run_id": "selected"},
+                                         "taskInstance": {"state": "success", "dag_version_id": version, "map_index": 2},
+                                         "task": {"outlets_list": [{"uri": uri, "type": "asset_event_from_alias",
+                                                                    "extra": receipt}]}},
+                            "parent": {"job": job, "run": {"runId": root}}},
+                 "inputDatasetVersions": [],
+                 "outputDatasetVersions": [{"datasetVersionId": {"namespace": dataset[0], "name": dataset[1],
+                                                                  "version": str(uuid4())}}]}
+    repeated = deepcopy(completed)
+    repeated["id"] = rerun
+    repeated["facets"]["airflow"]["task"]["outlets_list"][0]["extra"]["candidate_load_id"] = "second.1"
+    matches = evidence.task_lineage(lambda _: {"runs": [repeated, completed]}, dag, selected, "deliver.publish",
+                                    outputs=[dataset], publication_uri=uri)
+    assert matches[(None, 2, receipt["batch_id"], "first.1")]["marquez_run_id"] == original
+    assert matches[(None, 2, receipt["batch_id"], "second.1")]["marquez_run_id"] == rerun
+
+
+def test_upstream_route_event_must_be_marked_as_the_actual_trigger():
+    downstream, upstream = evidence.INDEX["home"], evidence.RECONCILE["home"]
+    uri = "postgres://example/home/pdkp_models/paperless_current_routes"
+    ref = {"dag_id": downstream, "run_id": "consumer", "triggering": True}
+    trigger = {"uri": uri, "id": 6, "source_dag_id": upstream, "source_task_id": "validate_routes",
+               "source_run_id": "origin", "created_dagruns": [ref]}
+    included = trigger | {"id": 5, "source_run_id": "older", "created_dagruns": [ref | {"triggering": False}]}
+    args = (uri, upstream, "origin", downstream, "consumer")
+    assert evidence.triggering_route_event([included, trigger], *args)["id"] == 6
+    with pytest.raises(evidence.EvidenceError, match="missing or ambiguous"):
+        evidence.triggering_route_event([included], *args)
+    with pytest.raises(evidence.EvidenceError, match="different run"):
+        evidence.triggering_route_event([trigger | {"source_run_id": "wrong"}], *args)

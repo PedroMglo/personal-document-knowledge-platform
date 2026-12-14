@@ -52,9 +52,12 @@ def backup_status(path, release, *, now=None):
     captured = datetime.strptime(match[1], "%Y%m%dT%H%M%S%fZ").replace(tzinfo=UTC)
     age = ((now or datetime.now(UTC)) - captured).total_seconds() / 3600
     ready = 0 <= age <= 48
-    return {"ready": ready, "daily": "PASS" if ready else "CAPTURE_TIME_OUTSIDE_WINDOW",
-            "release": release, "archive": name, "hours_since_capture": round(age, 2),
-            "offsite_verified": True}
+    result = {"ready": ready, "daily": "PASS" if ready else "CAPTURE_TIME_OUTSIDE_WINDOW",
+              "release": release, "archive": name, "hours_since_capture": round(age, 2),
+              "offsite_verified": True}
+    if pending := record.get("pending_copies"):
+        result["pending_independent_copies"] = len(pending)
+    return result
 
 
 def command_output(*args):

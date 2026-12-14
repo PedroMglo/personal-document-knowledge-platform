@@ -40,7 +40,9 @@ def operation(tmp_path, monkeypatch):
 def test_promotes_only_http_services_when_they_were_absent(operation, monkeypatch):
     manifest, path, _ = operation
     observed = {}
+    checks = []
     monkeypatch.setattr(promotion, "container_states", lambda: observed.copy())
+    monkeypatch.setattr(promotion, "docker", lambda *arguments, **_kwargs: checks.append(arguments))
 
     def compose(directory, image, *arguments):
         assert json.loads(path.read_text())["status"] == "INTENT"
@@ -55,6 +57,7 @@ def test_promotes_only_http_services_when_they_were_absent(operation, monkeypatc
     assert result["before"] == {} and result["after"] == observed
     assert promotion.promote(manifest, path) == "SERVICES_HEALTHY"
     assert json.loads(path.read_text()) == result
+    assert checks == [("exec", "api-promoted", "python", "-m", "knowledge.serving", "check-index")] * 2
 
 
 def test_rolls_back_partial_first_start_without_starting_another_service(operation, monkeypatch):
@@ -76,6 +79,26 @@ def test_rolls_back_partial_first_start_without_starting_another_service(operati
         promotion.promote(manifest, path)
     assert json.loads(path.read_text())["status"] == "ROLLED_BACK"
     assert not observed["api"]["running"]
+
+
+def test_rolls_back_a_healthy_http_start_if_the_airflow_index_is_unreadable(operation, monkeypatch):
+    manifest, path, _ = operation
+    observed = {}
+    monkeypatch.setattr(promotion, "container_states", lambda: observed.copy())
+    monkeypatch.setattr(promotion, "compose", lambda *_: observed.update(services(IMAGE, suffix="candidate")))
+
+    def docker(*arguments, **_):
+        if arguments[0] == "exec":
+            assert arguments[-1] == "check-index"
+            raise RuntimeError("Serving identity cannot read the index")
+        assert arguments == ("stop", "--time", "30", "api-candidate", "mcp-candidate")
+        observed.update(services(IMAGE, running=False, suffix="candidate"))
+
+    monkeypatch.setattr(promotion, "docker", docker)
+    with pytest.raises(RuntimeError, match="cannot read the index"):
+        promotion.promote(manifest, path)
+    assert json.loads(path.read_text())["status"] == "ROLLED_BACK"
+    assert not any(state["running"] for state in observed.values())
 
 
 def test_resumes_interrupted_rollback_in_a_renewed_window(operation, monkeypatch):

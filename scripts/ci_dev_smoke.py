@@ -57,7 +57,7 @@ def smoke(image, output, dsn, commit):
             "SELECT count(*) AS n FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema')"
         ).fetchone()["n"]
         assert count == 0, "Dev smoke requires an empty disposable CI database"
-    config, home_dsn = seed(dsn, info["dbname"])
+    config, domain_dsns = seed(dsn, info["dbname"])
     api, mcp = free_port(), free_port()
     assert api != mcp
     names = []
@@ -80,7 +80,7 @@ def smoke(image, output, dsn, commit):
         files = {
             "domains.json": config,
             "identities.json": identity,
-            "api.json": {"CONTROL_DATABASE_URL": dsn, "CI_HOME_DATABASE_URL": home_dsn,
+            "api.json": {"CONTROL_DATABASE_URL": dsn, **domain_dsns,
                          "PAPERLESS_API_BASE": paperless, "CI_PAPERLESS_TOKEN": PAPERLESS_TOKEN},
             "mcp.json": {"KNOWLEDGE_API_BASE": f"http://127.0.0.1:{api}"},
         }
@@ -162,6 +162,7 @@ def smoke(image, output, dsn, commit):
                         time.sleep(1)
                     else:
                         raise RuntimeError("Synthetic dev readiness failed")
+                docker("exec", names[0], "python", "-m", "knowledge.serving", "check-index")
                 assert client.get(f"http://127.0.0.1:{api}/v1/domains").status_code == 401
                 assert client.get(f"http://127.0.0.1:{api}/v1/session").status_code == 401
                 session = client.get(f"{api_base}/v1/session", headers=bearer)

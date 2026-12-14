@@ -19,6 +19,7 @@ from knowledge.cli import migrate_registry
 from knowledge.config import Registry
 from knowledge.db import bootstrap_airflow
 from knowledge.diagnostics import diagnose
+from knowledge.serving import check_index_readiness
 
 pytestmark = [
     pytest.mark.integration,
@@ -60,6 +61,25 @@ def test_native_cli_bootstraps_and_diagnoses_new_airflow_databases(monkeypatch):
         assert db.execute("SELECT id,database_name FROM public.domains WHERE enabled").fetchall() == [
             ("home", domain),
         ]
+        db.execute("CREATE ROLE cli_fixture_reader LOGIN")
+        db.execute("GRANT SELECT ON public.domains,public.document_routes TO cli_fixture_reader")
+    with psycopg.connect(domain_dsn) as db:
+        db.execute("GRANT USAGE ON SCHEMA documents,search TO cli_fixture_reader")
+        db.execute("GRANT SELECT ON documents.sources,documents.airflow_chunks,search.airflow_embeddings"
+                   " TO cli_fixture_reader")
+    monkeypatch.setenv("CONTROL_DATABASE_URL", make_conninfo(control_dsn, user="cli_fixture_reader"))
+    monkeypatch.setenv("PDKP_FIXTURE_HOME_DSN", make_conninfo(domain_dsn, user="cli_fixture_reader"))
+    check_index_readiness(registry)
+    with psycopg.connect(control_dsn) as db:
+        db.execute("UPDATE public.domains SET route_revision=route_revision+1 WHERE id='home'")
+    with pytest.raises(ValueError, match="does not match the enabled Knowledge catalogue"):
+        check_index_readiness(registry)
+    with psycopg.connect(control_dsn) as db:
+        db.execute("UPDATE public.domains SET route_revision=route_revision-1 WHERE id='home'")
+    with psycopg.connect(domain_dsn) as db:
+        db.execute("REVOKE SELECT ON search.airflow_embeddings FROM cli_fixture_reader")
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        check_index_readiness(registry)
 
 
 def test_admin_status_and_reindex_work_with_the_airflow_catalogue(tmp_path, monkeypatch):

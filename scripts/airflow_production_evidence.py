@@ -9,7 +9,7 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 from uuid import UUID
 
@@ -21,6 +21,8 @@ INDEX = {domain: f"pdkp.{domain}.index_paperless" for domain in RECONCILE}
 DAGS = (DRIVE_DAG, *RECONCILE.values(), *INDEX.values())
 NAMESPACE = "data-platform-production"
 DRIVE = ("gdrive://pdkp-production", "approved-root")
+LOAD_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
+INDEX_PUBLISH_TASK = "deliver.publish"
 
 
 class EvidenceError(ValueError):
@@ -136,7 +138,7 @@ def dag_lineage(marquez, dag, run_id):
     raise EvidenceError(f"{dag}: no completed Marquez DAG run for this Airflow run")
 
 
-def task_lineage(marquez, dag, selected, task, *, inputs=(), outputs=(), optional_outputs=()):
+def task_lineage(marquez, dag, selected, task, *, inputs=(), outputs=(), optional_outputs=(), publication_uri=None):
     matches = {}
     expected = {"input": set(inputs), "output": set(outputs)}
     included = {"input": expected["input"], "output": expected["output"].union(optional_outputs)}
@@ -167,7 +169,16 @@ def task_lineage(marquez, dag, selected, task, *, inputs=(), outputs=(), optiona
             datasets = {side: [{"namespace": namespace, "name": name, "versions": sorted(versions)}
                                for (namespace, name), versions in sorted(values.items())]
                         for side, values in observed.items()}
-            matches.setdefault(key, {"marquez_run_id": str(UUID(run["id"])), "datasets": datasets})
+            record = {"marquez_run_id": str(UUID(run["id"])), "datasets": datasets}
+            if publication_uri is None:
+                matches.setdefault(key, record)
+            else:
+                for outlet in airflow.get("task", {}).get("outlets_list", []):
+                    extra = outlet.get("extra") or {}
+                    batch, load = extra.get("batch_id"), extra.get("candidate_load_id")
+                    if (outlet["uri"] == publication_uri and outlet["type"] == "asset_event_from_alias"
+                            and isinstance(batch, str) and isinstance(load, str)):
+                        matches.setdefault((*key, batch, load), record)
             if not task.startswith("deliver."):
                 break
     require(matches, f"{dag}.{task}: no successful task with the expected lineage for this run")
@@ -187,6 +198,61 @@ def drive_lineage(airflow, marquez, archive, release, inventory_run, inventory_t
     observed = task_lineage(marquez, DRIVE_DAG, archive, "publish", inputs=[DRIVE, inventory_table],
                             outputs=[paperless, receipts_table])
     archive.setdefault("task_lineage", {})["publish"] = next(iter(observed.values()))
+
+
+def index_publication_events(airflow, dag, run, uri, stages):
+    keys = set(stages["deliver.stage"]) & set(stages["deliver.quality"])
+    publishers = stages[INDEX_PUBLISH_TASK]
+    source = (dag, run["dag_run_id"], INDEX_PUBLISH_TASK)
+    params = dict(zip(("source_dag_id", "source_run_id", "source_task_id"), source, strict=True))
+    start, end = (datetime.fromisoformat(run[field]) for field in ("start_date", "end_date"))
+    limit, offset = 100, 0
+    found = {}
+    while True:
+        path = "/api/v2/assets/events?" + urlencode(params | {"limit": limit, "offset": offset})
+        events = airflow(path)["asset_events"]
+        for event in events:
+            region = event.get("source_region_id")
+            region_index = event.get("source_region_index") if region and UUID(region).int else None
+            key = region_index, event["source_map_index"]
+            if (event["uri"] != uri or key not in keys or key[1] < 0
+                    or (event["source_dag_id"], event["source_run_id"], event["source_task_id"]) != source):
+                continue
+            extra = event["extra"]
+            require(isinstance(extra, dict), f"{dag}: publication event is missing its batch receipt")
+            batch, load = extra.get("batch_id"), extra.get("candidate_load_id")
+            require(isinstance(batch, str) and str(UUID(batch)) == batch and isinstance(load, str)
+                    and LOAD_ID.fullmatch(load), f"{dag}: invalid publication receipt")
+            publisher = publishers.get((*key, batch, load))
+            if publisher is None:
+                continue
+            observed = datetime.fromisoformat(event["timestamp"])
+            require(observed.utcoffset() is not None and start <= observed <= end,
+                    f"{dag}: publication event is outside the selected execution")
+            require(key not in found, f"{dag}: ambiguous publication receipts for one mapped task")
+            found[key] = {"asset_event_id": event["id"], "map_index": key[1], "region_index": key[0],
+                          "batch_id": batch, "candidate_load_id": load,
+                          "marquez_runs": {"deliver.stage": stages["deliver.stage"][key]["marquez_run_id"],
+                                           "deliver.quality": stages["deliver.quality"][key]["marquez_run_id"],
+                                           INDEX_PUBLISH_TASK: publisher["marquez_run_id"]}}
+        if len(events) < limit:
+            break
+        offset += limit
+    require(found, f"{dag}: no mapped item completed the full indexing chain with a publication receipt")
+    require(len({record["batch_id"] for record in found.values()}) == len(found), f"{dag}: duplicate published batch")
+    return dict(sorted(found.items(), key=lambda item: (item[0][0] or 0, item[0][1])))
+
+
+def triggering_route_event(events, uri, upstream, upstream_run, downstream, downstream_run):
+    refs = [event for event in events if event["uri"] == uri and any(
+        (run["dag_id"], run["run_id"]) == (downstream, downstream_run) and run["triggering"] is True
+        for run in event["created_dagruns"]
+    )]
+    require(len(refs) == 1, f"{downstream}: missing or ambiguous triggering route event")
+    event = refs[0]
+    require((event["source_dag_id"], event["source_task_id"], event["source_run_id"])
+            == (upstream, "validate_routes", upstream_run), f"{downstream}: route came from a different run")
+    return event
 
 
 def collect(airflow, marquez, receipt, selection):
@@ -227,26 +293,33 @@ def collect(airflow, marquez, receipt, selection):
         namespace, database = pg[domain]
         route_uri = f"{namespace}/{database}/pdkp_models/paperless_current_routes"
         page = airflow(endpoints[downstream] + "/upstreamAssetEvents")
-        events = [event for event in page["asset_events"] if event["uri"] == route_uri]
-        require(events, f"{downstream}: missing upstream route event")
-        event = max(events, key=lambda value: datetime.fromisoformat(value["timestamp"]))
-        require((event["source_dag_id"], event["source_task_id"], event["source_run_id"])
-                == (upstream, "validate_routes", runs[upstream]), f"{downstream}: route came from a different run")
+        event = triggering_route_event(page["asset_events"], route_uri, upstream, runs[upstream], downstream, runs[downstream])
+        loads = (event.get("extra") or {}).get("load_ids")
+        require(isinstance(loads, list) and loads and all(isinstance(load, str) and LOAD_ID.fullmatch(load)
+                                                         for load in loads), f"{downstream}: missing verified route loads")
         evidence[downstream]["route_event_id"] = event["id"]
+        evidence[downstream]["route_load_ids"] = loads
         record(downstream, "prepare_index", inputs=[routes])
         candidates = table(domain, "pdkp_index_raw.paperless_index_candidates")
         deliveries = table(domain, "pdkp_models.paperless_index_deliveries")
+        publication_uri = f"{namespace}/{database}/ingestion/index_publications"
         stages = {
             "deliver.stage": task(downstream, "deliver.stage", inputs=[routes], outputs=[candidates]),
             "deliver.quality": task(downstream, "deliver.quality", inputs=[candidates], outputs=[deliveries]),
-            "deliver.publish": task(downstream, "deliver.publish", inputs=[routes, deliveries],
-                                    outputs=[table(domain, "ingestion.index_publications"), table(domain, "documents.sources")]),
+            INDEX_PUBLISH_TASK: task(downstream, INDEX_PUBLISH_TASK, inputs=[routes, deliveries],
+                                     outputs=[table(domain, "ingestion.index_publications"), table(domain, "documents.sources")],
+                                     publication_uri=publication_uri),
         }
-        common = set.intersection(*(set(matches) for matches in stages.values()))
-        mapped = [key for key in common if key[1] >= 0]
-        require(mapped, f"{downstream}: no mapped item completed the full indexing chain")
-        selected = min(mapped, key=lambda key: (key[0] or 0, key[1]))
-        evidence[downstream]["task_lineage"].update({name: matches[selected] for name, matches in stages.items()})
+        published = index_publication_events(airflow, downstream, evidence[downstream], publication_uri, stages)
+        evidence[downstream]["index_publications"] = list(published.values())
+        selected = next(iter(published))
+        proof = published[selected]
+        publication_key = (*selected, proof["batch_id"], proof["candidate_load_id"])
+        evidence[downstream]["task_lineage"].update({
+            "deliver.stage": stages["deliver.stage"][selected],
+            "deliver.quality": stages["deliver.quality"][selected],
+            INDEX_PUBLISH_TASK: stages[INDEX_PUBLISH_TASK][publication_key],
+        })
     return evidence
 
 

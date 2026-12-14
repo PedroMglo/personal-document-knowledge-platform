@@ -3,6 +3,7 @@ import json
 import os
 import stat
 import subprocess
+from datetime import timedelta
 from pathlib import Path
 from uuid import UUID
 
@@ -17,15 +18,65 @@ from scripts.airflow_cutover_report import (
     build_report,
     control_fingerprints,
     main,
+    registered,
     retirement_inventory,
+    reviewed_production_runs,
+    verified_production_publication,
     write_report,
 )
+from scripts.airflow_production_evidence import DAGS, DRIVE_DAG, INDEX
 
 ROOT = Path(__file__).resolve().parents[1]
 RELEASE = "a" * 40
 FINGERPRINT = "b" * 64
 METADATA = "c" * 64
 PROFILE = "paperless-archive-pages-ai-v1"
+INTERRUPTED = str(UUID(int=501))
+
+
+def test_production_compares_the_manager_receipt_and_physical_databases():
+    endpoints = {name: {"host": "db.prod.internal", "port": "5432", "dbname": name}
+                 for name in ("control", "home", "personal")}
+    resources = []
+    for domain in INDEX:
+        for role, database in (("inventory", domain), ("activate", domain), ("index_control", "control")):
+            resource = {"host": "db.prod.internal", "port": 5432, "schema": database}
+            resources.append({"kind": "connection", "id": f"pdkp_{domain}_{role}", "project_id": "pdkp",
+                              "environment": "production", "commit": RELEASE,
+                              "request": {"connection": resource}, "bindings": {"connection": resource}})
+    project = {"id": "pdkp", "enabled": True, "environment": "production", "commit": RELEASE,
+               "resource_envelopes": resources}
+    receipt = {"status": "PASS", "projects": [project], "observed_versions": dict.fromkeys(DAGS, RELEASE),
+               "manager_commit": "b" * 40}
+    deployment = json.dumps(receipt).encode()
+    run = {"dag_run_id": "scheduled__fixture", "run_type": "scheduled"}
+    record = {"version": 1, "environment": "production", "release": RELEASE, "manager_commit": receipt["manager_commit"],
+              "deployment_receipt_sha256": hashlib.sha256(deployment).hexdigest(),
+              "dags": dict.fromkeys(DAGS, {}) | {DRIVE_DAG: run}}
+    approved = dict.fromkeys(INDEX, {"paperless_id": 11, "paperless_version_id": 100})
+    evidence = json.dumps(record).encode()
+    folder_id = "approved-folder"
+    drive = {"version": 2, "environment": "production", "release": RELEASE, "status": "PASS", "issues": [],
+             "dag_run_id": run["dag_run_id"], "evidence_sha256": hashlib.sha256(evidence).hexdigest(),
+             "folder_id_sha256": hashlib.sha256(folder_id.encode()).hexdigest(), "snapshot_sha256": "d" * 64,
+             "counts": {"eligible": 2, "verified_current": 2}, "current_receipts_completed_in_run": 1}
+    drive_payload = json.dumps(drive).encode()
+    input_files = {"evidence": evidence, "deployment": deployment, "approved_sources": approved,
+                   "approved_drive_folder_id": folder_id, "drive_audit": drive_payload}
+    runs, sources, verified = reviewed_production_runs(RELEASE, endpoints, input_files)
+    assert (runs, sources) == (record["dags"], approved)
+    assert verified["drive_audit"] == {"sha256": hashlib.sha256(drive_payload).hexdigest(), "snapshot_sha256": "d" * 64,
+                                       "dag_run_id": run["dag_run_id"], "current_receipts_completed_in_run": 1}
+    with pytest.raises(ValueError, match="belong to this cutover and deployment"):
+        reviewed_production_runs(RELEASE, endpoints, input_files | {"deployment": deployment + b"\n"})
+    with pytest.raises(ValueError, match="endpoints differ"):
+        reviewed_production_runs(RELEASE, endpoints | {"personal": endpoints["home"]}, input_files)
+    for changed in ({"version": 1}, {"dag_run_id": "scheduled__older"}, {"evidence_sha256": "0" * 64},
+                    {"environment": "development"}, {"folder_id_sha256": "0" * 64},
+                    {"status": "INCOMPLETE"}, {"current_receipts_completed_in_run": 0},
+                    {"counts": {"eligible": 2, "verified_current": 1}}):
+        with pytest.raises(ValueError, match="approved folder and selected production run"):
+            reviewed_production_runs(RELEASE, endpoints, input_files | {"drive_audit": json.dumps(drive | changed).encode()})
 
 
 @pytest.mark.integration
@@ -70,6 +121,7 @@ def test_cutover_compares_private_baseline_with_verified_generation(tmp_path, mo
                 'metadata_revision',%s::text,'route_revision',1,'processing_profile',%s::text),'dispatched')
         """, (FINGERPRINT, METADATA, PROFILE))
         conn.execute("INSERT INTO public.sync_runs(status,finished_at,processed) VALUES ('completed',now(),4)")
+        conn.execute("INSERT INTO public.sync_runs(id,status) VALUES (%s,'running')", (INTERRUPTED,))
     with psycopg.connect(dsns["home"]) as conn:
         for paperless_id in range(11, 15):
             conn.execute("""
@@ -200,12 +252,56 @@ def test_cutover_compares_private_baseline_with_verified_generation(tmp_path, mo
     comparison = json.loads(report_path.read_text())
     assert comparison["control_history_unchanged"]
     assert comparison["control_history"] == before["control_history"]
+    assert [row["id"] for row in comparison["running_reconciliations"]] == [INTERRUPTED]
     after = comparison["domains"]
     assert all(after["home"]["legacy_unchanged"].values())
     assert {row["baseline"]["paperless_id"]: row["status"] for row in after["home"]["sources"]} == {
         11: "generation_matches", 12: "revocation_recorded", 13: "publication_incomplete", 14: "revision_requires_review",
     }
     assert [row["status"] for row in after["personal"]["sources"]] == ["missing_observation"]
+
+    batch = str(UUID(int=111))
+    approved = {"home": {"paperless_id": 11, "paperless_version_id": 11}}
+    approval_binding = {"route_revision": 1}
+    with connection(dsns["home"]) as domain, connection(dsns["control"]) as control:
+        domain.execute("""
+            CREATE SCHEMA pdkp_raw;
+            CREATE SCHEMA pdkp_index_raw;
+            CREATE TABLE pdkp_raw._dlt_loads(load_id text PRIMARY KEY,status int);
+            CREATE TABLE pdkp_index_raw._dlt_loads(load_id text PRIMARY KEY,status int);
+            CREATE TABLE pdkp_raw.paperless_scans(scan_id text,domain_id text,route_revision int,
+                processing_profile text,observed_at timestamptz,_dlt_load_id text);
+            INSERT INTO pdkp_raw._dlt_loads VALUES ('home-load',0);
+            INSERT INTO pdkp_index_raw._dlt_loads VALUES ('index-load',0);
+        """)
+        domain.execute("""
+            INSERT INTO pdkp_raw.paperless_scans VALUES (%s,'home',1,%s,'2026-01-01T00:00:00Z','home-load')
+        """, (str(UUID(int=60)), PROFILE))
+        when = domain.execute("SELECT published_at FROM ingestion.index_publications WHERE batch_id=%s",
+                              (batch,)).fetchone()["published_at"]
+        index = {"run_type": "asset_triggered", "dag_run_id": "selected-run", "route_event_id": 21,
+                 "start_date": (when - timedelta(seconds=20)).isoformat(),
+                 "end_date": (when + timedelta(seconds=20)).isoformat(), "route_load_ids": ["home-load"],
+                 "index_publications": [{"batch_id": batch, "candidate_load_id": "index-load", "asset_event_id": 45}]}
+        routes, canonical = registered(control, domain, "home")
+
+        def verify(run, docs):
+            return verified_production_publication(domain, "home", approval_binding, routes, canonical,
+                                                   {INDEX["home"]: run}, docs)
+
+        publication = verify(index, approved)
+        assert (publication["batch_id"], publication["scan_load_id"], publication["publication_event_id"]) == (
+            batch, "home-load", 45,
+        )
+        with pytest.raises(ValueError, match="approved Paperless revision"):
+            verify(index, {"home": approved["home"] | {"paperless_version_id": 99}})
+        with pytest.raises(ValueError, match="no unique event"):
+            verify(index | {"index_publications": []}, approved)
+        with pytest.raises(ValueError, match="committed loads and interval"):
+            verify(index | {"route_load_ids": ["different-run"]}, approved)
+        domain.execute("UPDATE pdkp_index_raw._dlt_loads SET status=1 WHERE load_id='index-load'")
+        with pytest.raises(ValueError, match="committed loads and interval"):
+            verify(index, approved)
 
     with psycopg.connect(dsns["home"]) as conn:
         conn.execute("UPDATE public.pif_receipts SET delivery_id='changed-after-baseline'")
@@ -263,6 +359,23 @@ def test_cutover_compares_private_baseline_with_verified_generation(tmp_path, mo
     payload = reviewed.read_bytes()
     manifest["comparison_sha256"] = hashlib.sha256(payload).hexdigest()
 
+    with pytest.raises(ValueError, match="Production retirement requires verified publications"):
+        airflow_archive_control.archive_catalogue(manifest | {"maintenance": {"environment": "prd"}},
+                                                payload, dsns["control"])
+    no_drive = json.loads(payload)
+    no_drive["production_evidence"] = {"sha256": "1" * 64, "deployment_receipt_sha256": "2" * 64}
+    for domain in no_drive["domains"].values():
+        domain["production_publication"] = {"dag_run_id": "proven-domain-fixture"}
+    unapproved = json.dumps(no_drive).encode()
+    prd_manifest = manifest | {"maintenance": {"environment": "prd"},
+                               "comparison_sha256": hashlib.sha256(unapproved).hexdigest()}
+    with pytest.raises(ValueError, match="Production retirement requires verified archive coverage"):
+        airflow_archive_control.compare_receipt(unapproved, prd_manifest, dsns["control"])
+    with pytest.raises(ValueError, match="interruption decision for every running reconciliation"):
+        airflow_archive_control.archive_catalogue(manifest, payload, dsns["control"])
+    interruptions = {INTERRUPTED: "The synthetic original worker was stopped before the reviewed window."}
+    manifest["reviewed_interrupted_reconciliations"] = interruptions
+
     def archive():
         return airflow_archive_control.archive_catalogue(manifest, payload, dsns["control"])
 
@@ -284,6 +397,7 @@ def test_cutover_compares_private_baseline_with_verified_generation(tmp_path, mo
     monkeypatch.setattr(airflow_archive_control, "check_airflow_maintenance", lambda *_: window)
     first = archive()
     assert first["status"] == "CATALOGUE_ARCHIVED"
+    assert first["reviewed_interrupted_reconciliations"] == 1
     assert archive() == first
     with psycopg.connect(dsns["control"]) as conn:
         assert conn.execute("SELECT to_regclass('public.pif_dispatches'),to_regclass('public.outbox')").fetchone() == (
@@ -307,7 +421,9 @@ def test_cutover_compares_private_baseline_with_verified_generation(tmp_path, mo
         conn.execute("LOCK TABLE knowledge_history.pif_dispatches,knowledge_history.outbox IN SHARE MODE NOWAIT")
         assert conn.execute("SELECT count(*) FROM knowledge_history.pif_dispatches").fetchone() == (2,)
         assert conn.execute("SELECT state FROM knowledge_history.outbox").fetchone() == ("dispatched",)
-        assert conn.execute("SELECT status,processed FROM knowledge_history.sync_runs").fetchone() == ("completed", 4)
+        assert conn.execute("SELECT status,processed FROM knowledge_history.sync_runs ORDER BY status").fetchall() == [
+            ("completed", 4), ("running", 0),
+        ]
     with psycopg.connect(make_conninfo(dsns["control"], user=runtime_role)) as conn:
         assert conn.execute("SELECT count(*) FROM public.document_routes").fetchone() == (5,)
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
@@ -324,5 +440,7 @@ def test_cutover_compares_private_baseline_with_verified_generation(tmp_path, mo
     with connection(restored_dsn) as conn:
         conn.execute("SET LOCAL TIME ZONE 'UTC'")
         assert control_fingerprints(conn, "knowledge_history") == first["inventory"]
-        row = conn.execute("SELECT comparison_sha256 FROM knowledge_history.catalogue_retirement").fetchone()
-        assert row["comparison_sha256"] == first["comparison_sha256"]
+        row = conn.execute("""
+            SELECT comparison_sha256,reviewed_interrupted_reconciliations FROM knowledge_history.catalogue_retirement
+        """).fetchone()
+        assert row == {"comparison_sha256": first["comparison_sha256"], "reviewed_interrupted_reconciliations": interruptions}

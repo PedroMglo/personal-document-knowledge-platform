@@ -8,8 +8,8 @@ import subprocess
 from pathlib import Path
 
 from knowledge.airflow_backup_cycle import (
+    archive_details,
     backup_journal_lock,
-    completed_archive,
     run_cycle,
     staged_volume_files,
     verify_airflow_state,
@@ -54,6 +54,35 @@ def copy_receipt(source, expected, args):
                             project_directory=args.project_directory, expected_sha256=expected)
     return {"status": "COPY_VERIFIED", "archive": archive.name, "sha256": expected,
             "filesystem_uuid": args.filesystem_uuid}
+
+
+def copy_completed_cycle(args):
+    with backup_journal_lock(args.journal):
+        record = json.loads(args.journal.read_text())
+        pending = record.get("pending_copies", [])
+        latest = record.get("archive")
+        if record.get("released") is not True or not (latest or pending):
+            raise ValueError("The operation must have a verified capture and confirmed service recovery")
+
+        result = None
+        if latest:
+            name, digest = archive_details(latest)
+            result = copy_receipt(args.output / name, digest, args)
+            record["independent_copy"] = result
+            write_journal(args.journal, record)
+
+        recovered = 0
+        while pending:
+            name, digest = archive_details(pending[0])
+            copy = copy_receipt(args.output / name, digest, args)
+            if not latest:
+                result = copy
+            pending.pop(0)
+            if not pending:
+                record.pop("pending_copies")
+            write_journal(args.journal, record)
+            recovered += 1
+        return result | {"recovered_pending_copies": recovered} if recovered else result
 
 
 def main():
@@ -126,12 +155,7 @@ def main():
             result = run_cycle(manifest, args.journal, maintenance, recover=args.action == "resume",
                                output=getattr(args, "output", None), key=getattr(args, "key", None))
         elif args.action == "copy-cycle":
-            with backup_journal_lock(args.journal):
-                source, expected = completed_archive(args.journal, args.output)
-                result = copy_receipt(source, expected, args)
-                journal = json.loads(args.journal.read_text())
-                journal["independent_copy"] = result
-                write_journal(args.journal, journal)
+            result = copy_completed_cycle(args)
         elif args.action == "copy-offsite":
             source = args.archive
             if source.is_symlink() or not source.is_file():

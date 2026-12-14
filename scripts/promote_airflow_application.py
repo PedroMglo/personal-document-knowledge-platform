@@ -151,6 +151,7 @@ def promote(manifest, path, *, recover=False):
                 observed = container_states()
                 if (record["status"] == "SERVICES_HEALTHY" and set(observed) == set(SERVICES)
                         and all(state["image"] == image and state["ready"] for state in observed.values())):
+                    docker("exec", observed["api"]["id"], "python", "-m", "knowledge.serving", "check-index", timeout=60)
                     return record["status"]
                 raise RuntimeError("Resolve the recorded operation before applying another application change")
             record["recovery_window_id"] = window["window_id"]
@@ -190,6 +191,7 @@ def promote(manifest, path, *, recover=False):
             observed = container_states()
             if set(observed) != set(SERVICES) or any(row["image"] != image or not row["ready"] for row in observed.values()):
                 raise RuntimeError("The verified API and MCP image did not become healthy")
+            docker("exec", observed["api"]["id"], "python", "-m", "knowledge.serving", "check-index", timeout=60)
             inputs(path, record["inputs"])
             if check_airflow_maintenance(maintenance, release) != window:
                 raise RuntimeError("The reviewed Airflow maintenance window changed during the cutover")

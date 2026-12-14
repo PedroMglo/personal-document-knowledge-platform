@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from datetime import timedelta
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import UUID
 
@@ -16,6 +17,7 @@ from pdkp_intake.publish_drive import publish_batch
 from sources.pdkp_drive import PDF, DrivePayload
 
 POLICY = ArchivePolicy(7, 23, (12, 19), (37,))
+FOLDER = "scope-folder"
 
 
 class DriveFixture:
@@ -35,6 +37,7 @@ class PaperlessFixture:
     def __init__(self):
         self.tasks = []
         self.documents = {}
+        self.originals = {}
         self.roots = {}
         self.writes = []
         self.lose_post_after_effect = True
@@ -82,6 +85,15 @@ class PaperlessFixture:
             raise AssertionError("Archive read must request the sparse permission metadata")
         return self.documents[identifier]
 
+    @contextmanager
+    def download(self, method, url, *, params, stream, allow_redirects, **_):
+        version = params["version"]
+        assert method == "GET" and url.endswith(f"/api/documents/{self.roots[version]}/download/")
+        assert params["original"] == "true" and stream and not allow_redirects
+        data = self.originals.get(version)
+        yield SimpleNamespace(status_code=404 if data is None else 200, headers={"X-Api-Version": "10"},
+                              iter_content=lambda **_: iter((data[:5], data[5:])))
+
     def consume(self, path, files, data):
         name, stream, _ = files["document"]
         version_id = 42 + len(self.tasks)
@@ -93,7 +105,8 @@ class PaperlessFixture:
         else:
             root_id = int(path.split("/")[3])
         self.roots[version_id] = root_id
-        checksum = hashlib.sha256(stream.read()).hexdigest()
+        self.originals[version_id] = stream.read()
+        checksum = hashlib.sha256(self.originals[version_id]).hexdigest()
         self.documents[root_id]["versions"].insert(0, {"id": version_id, "checksum": checksum,
                                                       "version_label": data.get("version_label"),
                                                       "original_filename": name})
@@ -146,7 +159,7 @@ class DrivePublicationPostgresTest(unittest.TestCase):
             # A fresh DB session represents an independent Airflow task attempt.
             session = psycopg2.connect(**credentials)
             try:
-                return publish_batch(Ledger(session), archive, drive, "scope-folder", "/unused", 1000)
+                return publish_batch(Ledger(session), archive, drive, FOLDER, "/unused", 1000)
             finally:
                 session.close()
 
@@ -155,7 +168,8 @@ class DrivePublicationPostgresTest(unittest.TestCase):
                 cursor.execute("UPDATE pdkp_raw.drive_inventory SET drive_version = %s WHERE file_id = 'file-a'",
                                (version,))
 
-        with patch.object(archive, "_request", side_effect=paperless.request):
+        with (patch.object(archive, "_request", side_effect=paperless.request),
+              patch.object(archive._session, "request", side_effect=paperless.download)):
             self.assertEqual(publish(), {"needs_review": 1})
             pending, = Ledger(connection).inflight()
             self.assertIsNone(pending.task_uuid)
@@ -181,6 +195,10 @@ class DrivePublicationPostgresTest(unittest.TestCase):
             revise("2")
             self.assertEqual(publish(), {"same_content": 1})
             self.assertEqual(len(paperless.writes), 3)
+            same_content = archive_snapshot(connection)
+            reused_at = same_content[0][0]["completed_at"]
+            self.assertEqual(audit_archive(same_content, archive, (reused_at, reused_at), folder_id=FOLDER)["status"],
+                             "PASS")
 
             revise("3")
             drive.payload += b" second version"
@@ -221,25 +239,35 @@ class DrivePublicationPostgresTest(unittest.TestCase):
             rows, pending = snapshot
             finished = rows[0]["completed_at"]
             interval = (finished - timedelta(seconds=1), finished + timedelta(seconds=1))
-            self.assertEqual(audit_archive(snapshot, archive, interval), {
+            self.assertEqual(audit_archive(snapshot, archive, interval, folder_id=FOLDER), {
                 "status": "PASS", "counts": {"eligible": 1, "verified_current": 1},
                 "current_receipts_completed_in_run": 1, "issues": [],
             })
+            self.assertEqual(audit_archive(snapshot, archive, interval, folder_id="other-folder")["issues"], [
+                {"file_id": "file-a", "revision": "4", "issue": "receipt_outside_approved_folder"},
+            ])
+            original = paperless.originals.pop(receipt.version_id)
+            self.assertEqual(audit_archive(snapshot, archive, interval, folder_id=FOLDER)["status"], "INCOMPLETE")
+            paperless.originals[receipt.version_id] = b"!" + original[1:]
+            self.assertEqual(audit_archive(snapshot, archive, interval, folder_id=FOLDER)["issues"], [
+                {"file_id": "file-a", "revision": "4", "issue": "archive_requires_review"},
+            ])
+            paperless.originals[receipt.version_id] = original
             earlier = tuple(instant - timedelta(hours=1) for instant in interval)
-            self.assertEqual(audit_archive(snapshot, archive, earlier)["status"], "INCOMPLETE")
-            self.assertEqual(audit_archive((rows + rows, pending), archive, interval)["issues"], [
+            self.assertEqual(audit_archive(snapshot, archive, earlier, folder_id=FOLDER)["status"], "INCOMPLETE")
+            self.assertEqual(audit_archive((rows + rows, pending), archive, interval, folder_id=FOLDER)["issues"], [
                 {"file_id": "file-a", "revision": "4", "issue": "duplicate_inventory"},
             ])
             self.assertFalse(pending)
 
             revise("5")
-            self.assertEqual(audit_archive(archive_snapshot(connection), archive, interval)["issues"], [
+            self.assertEqual(audit_archive(archive_snapshot(connection), archive, interval, folder_id=FOLDER)["issues"], [
                 {"file_id": "file-a", "revision": "5", "issue": "current_revision_not_verified"},
             ])
             writes_before_audit = list(paperless.writes)
             with connection, connection.cursor() as cursor:
                 cursor.execute("UPDATE pdkp_raw.drive_inventory SET visibility = 'unobserved'")
-            preserved = audit_archive(archive_snapshot(connection), archive, interval)
+            preserved = audit_archive(archive_snapshot(connection), archive, interval, folder_id=FOLDER)
             self.assertEqual(preserved["counts"], {"unobserved": 1, "preserved_originals": 1})
             self.assertEqual(preserved["status"], "INCOMPLETE")
             self.assertEqual(paperless.writes, writes_before_audit)
@@ -254,7 +282,7 @@ class DrivePublicationPostgresTest(unittest.TestCase):
             self.assertEqual(publish(), {"unconfirmed": 1})
             self.assertEqual(len(paperless.writes), write_count)
             self.assertIn({"file_id": "file-a", "revision": "5", "issue": "pending_publication"},
-                          audit_archive(archive_snapshot(connection), archive, interval)["issues"])
+                          audit_archive(archive_snapshot(connection), archive, interval, folder_id=FOLDER)["issues"])
 
             with Ledger(connection).serial_writer():
                 with self.assertRaisesRegex(ArchiveError, "Another Drive archive publisher is active"):

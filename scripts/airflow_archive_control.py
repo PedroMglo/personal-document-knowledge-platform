@@ -12,7 +12,13 @@ from psycopg.types.json import Jsonb
 
 from knowledge.airflow_recovery import RELEASE, reviewed_connection
 from knowledge.db import connection, record_airflow_retirement
-from scripts.airflow_cutover_report import CONTROL_KEYS, DOMAINS, control_fingerprints
+from scripts.airflow_cutover_report import (
+    CONTROL_KEYS,
+    DOMAINS,
+    SHA256,
+    control_fingerprints,
+    running_reconciliations,
+)
 from scripts.airflow_recovery import check_airflow_maintenance
 
 SCHEMA = "knowledge_history"
@@ -34,6 +40,17 @@ def compare_receipt(payload, manifest, dsn):
                    or any(source["status"] not in REVIEWABLE for source in domain["sources"])
                    for domain in report["domains"].values())):
         raise ValueError("The comparison does not cover the frozen catalogue and both verified domains")
+    if manifest["maintenance"]["environment"] == "prd":
+        evidence = report.get("production_evidence", {})
+        if (any(not SHA256.fullmatch(evidence.get(key, ""))
+                for key in ("sha256", "deployment_receipt_sha256"))
+                or any(not domain.get("production_publication") for domain in report["domains"].values())):
+            raise ValueError("Production retirement requires verified publications for both approved Paperless revisions")
+        drive = evidence.get("drive_audit", {})
+        completed = drive.get("current_receipts_completed_in_run")
+        if (not all(SHA256.fullmatch(drive.get(key, "")) for key in ("sha256", "snapshot_sha256"))
+                or not drive.get("dag_run_id") or type(completed) is not int or completed < 1):
+            raise ValueError("Production retirement requires verified archive coverage for the approved Drive folder")
     return report, digest
 
 
@@ -54,6 +71,14 @@ def verify_catalogue(conn, report):
                 or not conn.execute("SELECT %s >= %s::timestamptz AS fresh",
                                     (row["last_paperless_scan_at"], scan["observed_at"])).fetchone()["fresh"]):
             raise ValueError("The current catalogue routes no longer match the reviewed comparison")
+        proof = report["domains"][name].get("production_publication")
+        if proof is not None:
+            active = conn.execute("""
+                SELECT index_batch_id::text AS batch_id,fingerprint,metadata_revision
+                FROM public.document_routes WHERE domain_id=%s AND paperless_id=%s AND state='active'
+            """, (name, proof["paperless_id"])).fetchone()
+            if active != {key: proof[key] for key in ("batch_id", "fingerprint", "metadata_revision")}:
+                raise ValueError("The approved production publication is no longer active in the catalogue")
 
 
 def verify_archive_privileges(conn, backup_role, runtime_role):
@@ -79,9 +104,18 @@ def verify_archive_privileges(conn, backup_role, runtime_role):
         raise ValueError("The catalogue archive has unexpected schema privileges")
 
 
-def move_catalogue_history(conn, release, digest, snapshot, backup_role):
-    if conn.execute("SELECT 1 FROM public.sync_runs WHERE status='running' LIMIT 1").fetchone():
-        raise ValueError("The catalogue still records a running reconciliation")
+def reviewed_interruptions(report, manifest):
+    open_ids = {row["id"] for row in report.get("running_reconciliations", [])}
+    approvals = manifest.get("reviewed_interrupted_reconciliations", {})
+    if (not isinstance(approvals, dict) or set(approvals) != open_ids
+            or any(not isinstance(note, str) or not note.strip() or len(note) > 2048 for note in approvals.values())):
+        raise ValueError("The reviewed comparison requires an interruption decision for every running reconciliation")
+    return approvals
+
+
+def move_catalogue_history(conn, release, digest, snapshot, backup_role, interruptions):
+    if {row["id"] for row in running_reconciliations(conn)} != set(interruptions):
+        raise ValueError("The catalogue records a running reconciliation without a reviewed interruption decision")
     for table in CONTROL_KEYS:
         conn.execute(sql.SQL("ALTER TABLE {} SET SCHEMA knowledge_history").format(sql.Identifier("public", table)))
     detached = {}
@@ -98,19 +132,22 @@ def move_catalogue_history(conn, release, digest, snapshot, backup_role):
     conn.execute("""
         CREATE TABLE knowledge_history.catalogue_retirement (
             release text PRIMARY KEY, comparison_sha256 text NOT NULL, inventory jsonb NOT NULL,
-            former_foreign_keys jsonb NOT NULL, archived_at timestamptz NOT NULL DEFAULT clock_timestamp()
+            former_foreign_keys jsonb NOT NULL, reviewed_interrupted_reconciliations jsonb NOT NULL DEFAULT '{}',
+            archived_at timestamptz NOT NULL DEFAULT clock_timestamp()
         )
     """)
     conn.execute("""
-        INSERT INTO knowledge_history.catalogue_retirement(release,comparison_sha256,inventory,former_foreign_keys)
-        VALUES (%s,%s,%s,%s)
-    """, (release, digest, Jsonb(snapshot), Jsonb(detached)))
+        INSERT INTO knowledge_history.catalogue_retirement(release,comparison_sha256,inventory,former_foreign_keys,
+            reviewed_interrupted_reconciliations)
+        VALUES (%s,%s,%s,%s,%s)
+    """, (release, digest, Jsonb(snapshot), Jsonb(detached), Jsonb(interruptions)))
     conn.execute(sql.SQL("GRANT SELECT, MAINTAIN ON knowledge_history.catalogue_retirement TO {}").format(
         sql.Identifier(backup_role)))
 
 
 def archive_catalogue(manifest, comparison, dsn):
     report, digest = compare_receipt(comparison, manifest, dsn)
+    interruptions = reviewed_interruptions(report, manifest)
     release, settings = manifest["release"], manifest["maintenance"]
     if settings["environment"] not in {"dev", "prd"}:
         raise ValueError("Catalogue retirement requires an approved Airflow maintenance window")
@@ -124,7 +161,7 @@ def archive_catalogue(manifest, comparison, dsn):
         conn.execute("SET LOCAL TIME ZONE 'UTC'")
         if conn.execute("SELECT current_database() AS name").fetchone()["name"] != report["databases"]["control"]["dbname"]:
             raise ValueError("Connected to a different catalogue database")
-        conn.execute("LOCK TABLE public.domains IN SHARE MODE")
+        conn.execute("LOCK TABLE public.domains, public.document_routes IN SHARE MODE")
         verify_catalogue(conn, report)
         locations = conn.execute("""
             SELECT count(to_regclass(format('public.%%I',name))) AS active,
@@ -141,11 +178,13 @@ def archive_catalogue(manifest, comparison, dsn):
             raise ValueError("Catalogue history changed after the reviewed comparison")
         verify_archive_privileges(conn, backup_role, runtime_role)
         if active:
-            move_catalogue_history(conn, release, digest, expected, backup_role)
+            move_catalogue_history(conn, release, digest, expected, backup_role, interruptions)
         receipt = conn.execute("""
-            SELECT comparison_sha256,inventory FROM knowledge_history.catalogue_retirement WHERE release=%s
+            SELECT comparison_sha256,inventory,coalesce(to_jsonb(r)->'reviewed_interrupted_reconciliations','{}'::jsonb)
+                AS interruptions FROM knowledge_history.catalogue_retirement r WHERE release=%s
         """, (release,)).fetchone()
-        if receipt != {"comparison_sha256": digest, "inventory": expected} or control_fingerprints(conn, SCHEMA) != expected:
+        if (receipt != {"comparison_sha256": digest, "inventory": expected, "interruptions": interruptions}
+                or control_fingerprints(conn, SCHEMA) != expected):
             raise ValueError("The archived catalogue does not match the reviewed comparison")
         safe = conn.execute("""
             WITH archived AS (
@@ -165,7 +204,8 @@ def archive_catalogue(manifest, comparison, dsn):
         if safe is not True or check_airflow_maintenance(settings, release) != window:
             raise ValueError("The archive permissions, dependencies or maintenance changed")
         record_airflow_retirement(conn, "control")
-    return {"status": "CATALOGUE_ARCHIVED", "release": release, "comparison_sha256": digest, "inventory": expected}
+    return {"status": "CATALOGUE_ARCHIVED", "release": release, "comparison_sha256": digest, "inventory": expected,
+            "reviewed_interrupted_reconciliations": len(interruptions)}
 
 
 def main():

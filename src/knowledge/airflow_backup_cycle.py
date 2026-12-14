@@ -29,6 +29,7 @@ MOUNTS = {
 }
 NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*")
 HEX_ID = re.compile(r"[a-f0-9]{64}")
+ARCHIVE_NAME = re.compile(r"pdkp-\d{8}T\d{12}Z\.enc")
 BROKER_QUEUE_COUNT = """
 local count = redis.call('HLEN', 'unacked')
 local cursor = '0'
@@ -239,16 +240,36 @@ def write_journal(path, record):
             temporary.unlink(missing_ok=True)
 
 
+def archive_details(archive):
+    name, digest = archive.get("name", ""), archive.get("sha256", "")
+    if not ARCHIVE_NAME.fullmatch(name) or not HEX_ID.fullmatch(digest):
+        raise ValueError("The operation must have a verified capture and confirmed service recovery")
+    return name, digest
+
+
 def completed_archive(journal: Path, output: Path):
     if journal.is_symlink():
         raise ValueError("Use the backup operation journal")
     record = json.loads(journal.read_text())
-    archive = record.get("archive", {})
-    if (record.get("released") is not True
-            or not re.fullmatch(r"pdkp-\d{8}T\d{12}Z\.enc", archive.get("name", ""))
-            or not HEX_ID.fullmatch(archive.get("sha256", ""))):
+    if record.get("released") is not True:
         raise ValueError("The operation must have a verified capture and confirmed service recovery")
-    return output / archive["name"], archive["sha256"]
+    name, digest = archive_details(record.get("archive", {}))
+    return output / name, digest
+
+
+def unreplicated_archives(record):
+    pending = list(record.get("pending_copies", []))
+    if archive := record.get("archive"):
+        name, digest = archive_details(archive)
+        copy = record.get("independent_copy") or {}
+        if (copy.get("status"), copy.get("archive"), copy.get("sha256")) != (
+            "COPY_VERIFIED", name, digest,
+        ) or not copy.get("filesystem_uuid"):
+            pending.append(archive)
+    names = [archive_details(item)[0] for item in pending]
+    if len(set(names)) != len(names):
+        raise ValueError("The backup journal duplicates a pending archive")
+    return pending
 
 
 @contextmanager
@@ -305,6 +326,7 @@ def run_cycle(manifest, journal: Path, maintenance, *, output=None, key=None, re
             return {"status": "NO_PENDING_BACKUP"}
         if previous and not previous["released"]:
             raise RuntimeError("Resume the previous backup operation before starting another")
+        pending = unreplicated_archives(previous or {})
 
         files = {name: Path(path) for name, path in manifest["files"].items()}
         if (set(files) != MEMBERS or set(manifest["databases"]) != set(REQUIRED_RELATIONS)
@@ -329,6 +351,8 @@ def run_cycle(manifest, journal: Path, maintenance, *, output=None, key=None, re
         record = {"operation_id": operation, "manifest_sha256": fingerprint, "containers": containers,
                   "release": manifest["release"], "environment": manifest["maintenance"]["environment"],
                   "stop_attempted": [], "stopped": [], "released": False}
+        if pending:
+            record["pending_copies"] = pending
         write_journal(journal, record)
 
         def held():

@@ -4,20 +4,31 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 from collections import Counter
 from contextlib import ExitStack
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from uuid import UUID
 
 from psycopg import sql
 
 from knowledge.airflow_recovery import DATABASE_NAME, RELEASE, reviewed_connection
 from knowledge.backup import file_digest, publish_file
 from knowledge.db import connection
+from scripts.airflow_production_evidence import (
+    DAGS,
+    DRIVE_DAG,
+    INDEX,
+    LOAD_ID,
+    check_deployment,
+    reviewed_binding,
+)
 
 DOMAINS = ("home", "personal")
+SHA256 = re.compile(r"[a-f0-9]{64}")
 OPEN_DISPATCH = {"pending", "failed"}
 OPEN_OUTBOX = {"pending", "failed", "dispatched"}
 CONTROL_KEYS = {"pif_dispatches": "idempotency_key", "outbox": "id", "sync_runs": "id"}
@@ -127,6 +138,13 @@ def control_fingerprints(conn, schema="public"):
     """)
     return {table: conn.execute(statement.format(sql.Identifier(key), sql.Identifier(schema, table))).fetchone()
             for table, key in CONTROL_KEYS.items()}
+
+
+def running_reconciliations(conn):
+    return rows(conn, """
+        SELECT id::text,started_at,finished_at,processed FROM public.sync_runs
+        WHERE status='running' ORDER BY started_at,id
+    """)
 
 
 def inventory(rows, state_key="state"):
@@ -258,7 +276,93 @@ def compare(prior, scan, observation, route, source):
     return "generation_matches"
 
 
-def build_report(release, dsns, baseline=None):
+def verified_drive_archive(payload, release, evidence_sha, run, approved_folder):
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", approved_folder) or approved_folder == "root":
+        raise ValueError("The cutover must identify the approved Drive folder")
+    audit = json.loads(payload)
+    completed = audit.get("current_receipts_completed_in_run")
+    counts = audit.get("counts", {})
+    if ((audit.get("version"), audit.get("environment"), audit.get("release"), audit.get("status"))
+            != (2, "production", release, "PASS") or audit.get("issues") != []
+            or run.get("run_type") != "scheduled" or not run.get("dag_run_id")
+            or audit.get("dag_run_id") != run["dag_run_id"] or audit.get("evidence_sha256") != evidence_sha
+            or audit.get("folder_id_sha256") != hashlib.sha256(approved_folder.encode()).hexdigest()
+            or not SHA256.fullmatch(audit.get("snapshot_sha256", ""))
+            or type(completed) is not int or type(counts.get("eligible")) is not int
+            or not 1 <= completed <= counts["eligible"] or counts["eligible"] != counts.get("verified_current")):
+        raise ValueError("The Drive audit must verify the approved folder and selected production run")
+    return {"sha256": hashlib.sha256(payload).hexdigest(), "snapshot_sha256": audit["snapshot_sha256"],
+            "dag_run_id": run["dag_run_id"], "current_receipts_completed_in_run": completed}
+
+
+def reviewed_production_runs(release, endpoints, production):
+    evidence_bytes, deployment_bytes = production["evidence"], production["deployment"]
+    approved = production["approved_sources"]
+    evidence, receipt = json.loads(evidence_bytes), json.loads(deployment_bytes)
+    deployment_sha = hashlib.sha256(deployment_bytes).hexdigest()
+    project = check_deployment(receipt, release)
+    if (evidence["version"] != 1 or evidence["environment"] != "production" or evidence["release"] != release
+            or evidence["manager_commit"] != receipt["manager_commit"]
+            or evidence["deployment_receipt_sha256"] != deployment_sha or set(evidence["dags"]) != set(DAGS)
+            or set(approved) != set(DOMAINS)):
+        raise ValueError("The production evidence and approved sources must belong to this cutover and deployment")
+    for domain in DOMAINS:
+        for slot, role in ((domain, "inventory"), (domain, "activate"), ("control", "index_control")):
+            binding = reviewed_binding(project, "connection", f"pdkp_{domain}_{role}")
+            endpoint = endpoints[slot]
+            if (endpoint.get("hostaddr") or (endpoint["host"], endpoint["port"], endpoint["dbname"])
+                    != (binding["host"], str(binding["port"]), binding["schema"])):
+                raise ValueError("The audit endpoints differ from the selected production deployment")
+    evidence_sha = hashlib.sha256(evidence_bytes).hexdigest()
+    drive = verified_drive_archive(production["drive_audit"], release, evidence_sha, evidence["dags"][DRIVE_DAG],
+                                   production["approved_drive_folder_id"])
+    return evidence["dags"], approved, {"sha256": evidence_sha, "deployment_receipt_sha256": deployment_sha,
+                                        "drive_audit": drive}
+
+
+def verified_production_publication(domain, name, binding, catalogue, canonical, runs, approved):
+    document, version = (approved[name][key] for key in ("paperless_id", "paperless_version_id"))
+    if any(type(value) is not int or value < 1 for value in (document, version)):
+        raise ValueError("Each approved production source requires its Paperless document and revision IDs")
+    run = runs[INDEX[name]]
+    starts, ends = (datetime.fromisoformat(run[key]) for key in ("start_date", "end_date"))
+    loads = run["route_load_ids"]
+    if (run["run_type"] != "asset_triggered" or not run["dag_run_id"]
+            or type(run["route_event_id"]) is not int or run["route_event_id"] < 1
+            or starts.utcoffset() is None or ends.utcoffset() is None or starts > ends
+            or not isinstance(loads, list) or not loads
+            or any(not isinstance(load, str) or not LOAD_ID.fullmatch(load) for load in loads)):
+        raise ValueError("The production review requires a valid index run and its verified route loads")
+    route, source = catalogue.get(document, {}), canonical.get(document, {})
+    if (route.get("state") != "active" or source.get("state") != "active" or not source.get("matches_publication")
+            or source["paperless_version_id"] != version or source["route_revision"] != binding["route_revision"]
+            or any(route[key] != source[key] for key in ("index_batch_id", "fingerprint", "metadata_revision"))):
+        raise ValueError(f"{name}: the approved Paperless revision is not active in both catalogue and index")
+    batch = source["index_batch_id"]
+    matching = [item for item in run["index_publications"] if item["batch_id"] == batch
+                and item["candidate_load_id"] == source["candidate_load_id"]]
+    if len(matching) != 1 or not batch or str(UUID(batch)) != batch:
+        raise ValueError(f"{name}: no unique event for the active approved publication in the selected run")
+    published = rows(domain, """
+        SELECT p.batch_id::text,p.candidate_load_id,s._dlt_load_id AS scan_load_id,
+               p.published_at,p.chunk_count,p.record_count
+        FROM ingestion.index_publications p
+        JOIN pdkp_raw.paperless_scans s ON s.scan_id::text=p.scan_id::text
+        JOIN pdkp_raw._dlt_loads inventory ON inventory.load_id=s._dlt_load_id AND inventory.status=0
+        JOIN pdkp_index_raw._dlt_loads candidates ON candidates.load_id=p.candidate_load_id AND candidates.status=0
+        WHERE p.batch_id=%s AND p.candidate_load_id=%s AND p.published_at BETWEEN %s AND %s
+          AND s.domain_id=%s AND s.route_revision=p.route_revision AND s.processing_profile=p.processing_profile
+          AND s._dlt_load_id=ANY(%s) AND s.observed_at<=p.published_at
+    """, (batch, source["candidate_load_id"], starts, ends, name, loads))
+    if len(published) != 1:
+        raise ValueError(f"{name}: publication does not match the committed loads and interval of the selected run")
+    return {**published[0], "paperless_id": document, "paperless_version_id": version,
+            "fingerprint": source["fingerprint"], "metadata_revision": source["metadata_revision"],
+            "dag_run_id": run["dag_run_id"], "route_event_id": run["route_event_id"],
+            "publication_event_id": matching[0]["asset_event_id"]}
+
+
+def build_report(release, dsns, baseline=None, *, production=None):
     if not RELEASE.fullmatch(release) or set(dsns) != {"control", *DOMAINS}:
         raise ValueError("Expected the approved PDKP release and explicit catalogue, home and personal DSNs")
     endpoints = {}
@@ -277,6 +381,10 @@ def build_report(release, dsns, baseline=None):
 
     report = {"version": 1, "phase": "baseline" if baseline is None else "comparison", "release": release,
               "databases": endpoints, "captured_at": datetime.now(UTC).isoformat(), "domains": {}}
+    if production is not None:
+        if baseline is None:
+            raise ValueError("Production evidence belongs to the comparison with the frozen baseline")
+        runs, approved, report["production_evidence"] = reviewed_production_runs(release, endpoints, production)
     with ExitStack() as stack:
         conns = {slot: stack.enter_context(connection(dsn)) for slot, dsn in dsns.items()}
         for slot, conn in conns.items():
@@ -292,6 +400,7 @@ def build_report(release, dsns, baseline=None):
                    last_paperless_scan_route_revision FROM public.domains WHERE id IN ('home','personal')
         """)}
         report["control_history"] = control_fingerprints(control)
+        report["running_reconciliations"] = running_reconciliations(control)
         if baseline is not None:
             report["control_history_unchanged"] = report["control_history"] == baseline.get("control_history")
         for name in DOMAINS:
@@ -309,6 +418,10 @@ def build_report(release, dsns, baseline=None):
             before = baseline["domains"][name]
             scan, observations = verified_observations(domain, name, binding, before["scan_load_id"])
             result["verified_scan"] = scan
+            if production is not None:
+                result["production_publication"] = verified_production_publication(
+                    domain, name, binding, catalogue, canonical, runs, approved,
+                )
             result["legacy_unchanged"] = {key: history[key] == before["legacy"][key]
                                           for key in ("dispatches", "outbox", "receipts", "index_runs")}
             result["sources"] = []
@@ -336,16 +449,30 @@ def main():
     parser.add_argument("manifest", type=Path, help="Private JSON with release and database DSN environment names")
     parser.add_argument("output", type=Path, help="New private report file")
     parser.add_argument("--baseline", type=Path, help="Private report captured before activating Airflow")
+    parser.add_argument("--production-evidence", type=Path, help="Airflow and Marquez evidence for the selected PROD runs")
+    parser.add_argument("--deployment-receipt", type=Path, help="Effective PROD deployment receipt from the Manager")
+    parser.add_argument("--drive-audit", type=Path, help="Verified archive coverage for the same PROD Drive run")
     args = parser.parse_args()
     try:
         manifest = json.loads(args.manifest.read_text())
+        production = None
+        if any((args.production_evidence, args.deployment_receipt, args.drive_audit)):
+            if not all((args.production_evidence, args.deployment_receipt, args.drive_audit)):
+                raise ValueError("Provide the production evidence, deployment receipt and Drive audit together")
+            production = {
+                "evidence": args.production_evidence.read_bytes(),
+                "deployment": args.deployment_receipt.read_bytes(),
+                "drive_audit": args.drive_audit.read_bytes(),
+                "approved_sources": manifest["approved_sources"],
+                "approved_drive_folder_id": manifest["approved_drive_folder_id"],
+            }
         if args.baseline:
             baseline_bytes = args.baseline.read_bytes()
             baseline = json.loads(baseline_bytes)
         else:
             baseline = None
         report = build_report(manifest["release"], {slot: os.environ[var] for slot, var in manifest["databases"].items()},
-                              baseline)
+                              baseline, production=production)
         if args.baseline:
             report["baseline_sha256"] = hashlib.sha256(baseline_bytes).hexdigest()
         write_report(args.output, report)
@@ -356,7 +483,9 @@ def main():
                      "dispatches_for_review": len(result["legacy"]["dispatches_for_review"]),
                      "verified_scan": result.get("verified_scan") is not None}
               for name, result in report["domains"].items()}
-    print(json.dumps({"phase": report["phase"], "domains": counts, "report_sha256": file_digest(args.output)}))
+    print(json.dumps({"phase": report["phase"], "domains": counts,
+                      "running_reconciliations": len(report["running_reconciliations"]),
+                      "report_sha256": file_digest(args.output)}))
     return 0
 
 
