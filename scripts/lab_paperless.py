@@ -176,8 +176,8 @@ def setup():
             domain["route"]["approved_owner_ids"] = [admin_id]
             domain["route_revision"] += 1
     config_path.write_text(yaml.safe_dump(config, allow_unicode=True))
+    from knowledge.catalogue import register_domains
     from knowledge.config import Registry
-    from knowledge.sync import register_domains
     from scripts.lab_env import configure
 
     configure()

@@ -1,17 +1,18 @@
 [Unit]
-Description=Personal Knowledge coordinated encrypted backup
+Description=Personal Knowledge Airflow-coordinated encrypted backup
 Requires=pdkp-recovery.service
 After=pdkp-recovery.service
 OnFailure=pdkp-backup-alert.service
-ConditionPathIsDirectory=%h/_projects/personal-document-knowledge-platform/local/production
 
 [Service]
 Type=oneshot
 WorkingDirectory=%h/_projects/personal-document-knowledge-platform
-ExecStart=%h/_projects/personal-document-knowledge-platform/.venv/bin/python -m scripts.run_daily_backup --run
-ExecStartPost=%h/_projects/personal-document-knowledge-platform/.venv/bin/python -m scripts.production_status
+Environment=PYTHONPATH=%h/_projects/personal-document-knowledge-platform/src
+EnvironmentFile=%h/_projects/personal-document-knowledge-platform/local/production/airflow-backup.env
+ExecStart=%h/_projects/personal-document-knowledge-platform/.venv/bin/python -m scripts.airflow_recovery cycle ${PDKP_RECOVERY_MANIFEST} ${PDKP_BACKUP_DIR} --key ${PDKP_RECOVERY_KEY} --journal ${PDKP_BACKUP_JOURNAL}
+ExecStartPost=%h/.local/bin/storage-governance external-run -- %h/_projects/personal-document-knowledge-platform/.venv/bin/python %h/_projects/personal-document-knowledge-platform/scripts/airflow_recovery.py copy-cycle ${PDKP_BACKUP_JOURNAL} ${PDKP_BACKUP_DIR} ${PDKP_OFFSITE_MOUNT} --filesystem-uuid ${PDKP_OFFSITE_UUID} --project-directory ${PDKP_OFFSITE_PROJECT_DIRECTORY}
 TimeoutStartSec=7h
-TimeoutStopSec=infinity
+TimeoutStopSec=120s
 KillMode=mixed
 NoNewPrivileges=true
 UMask=0077

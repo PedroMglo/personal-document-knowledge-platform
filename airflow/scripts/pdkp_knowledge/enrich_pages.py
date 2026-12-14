@@ -2,15 +2,25 @@
 
 import hashlib
 import json
+import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pdkp_ai.extraction_contracts import extraction_contract
 from pdkp_ai.grounding import InvalidAIOutput, find_evidence, ground_extraction
-from pdkp_ai.private_gateway import MAX_EMBEDDING_BATCH, GPUReceipt, PrivateGPU
+from pdkp_ai.model_policy import EMBEDDING_DIMENSIONS
+from pdkp_ai.private_gateway import (
+    MAX_EMBEDDING_BATCH,
+    GPUReceipt,
+    PrivateGPU,
+    embedding_request,
+    extraction_request,
+)
 from sources.pdkp_paperless_inventory import PaperlessReader, SourceScope
 
+from .index_progress import IndexProgress
 from .paperless_pages import ObservedDocument, PagePolicy, PageWindow, PreparedPages, prepare_pages
 
 COMMON = (
@@ -57,38 +67,75 @@ class EnrichedSource:
 def process_source(
     reader: PaperlessReader, scope: SourceScope, observation: ObservedDocument, *,
     source_uuid: UUID, execution_id: UUID, page_policy: PagePolicy, scratch: Path, pdf_python: Path, gpu: PrivateGPU,
+    progress: IndexProgress | None = None, report: Callable[[str, int, int, int], None] | None = None,
 ) -> EnrichedSource:
     if observation.domain_id not in PROMPTS or not isinstance(execution_id, UUID):
         raise ValueError("A valid domain and source execution identity are required")
     prepared = prepare_pages(reader, scope, observation, source_uuid=source_uuid,
                              policy=page_policy, scratch=scratch, pdf_python=pdf_python)
-    result = enrich_pages(prepared, execution_id, gpu)
-    observation.verify(reader.authorized_document(scope, observation.paperless_id, reader.tags()))
+    def verify_source():
+        observation.verify(reader.authorized_document(scope, observation.paperless_id, reader.tags()))
+
+    result = enrich_pages(prepared, execution_id, gpu, progress=progress, verify_source=verify_source, report=report)
+    verify_source()
     return result
 
 
-def enrich_pages(prepared: PreparedPages, execution_id: UUID, gpu: PrivateGPU) -> EnrichedSource:
+def enrich_pages(prepared: PreparedPages, execution_id: UUID, gpu: PrivateGPU, *,
+                 progress: IndexProgress | None = None, verify_source: Callable[[], None] | None = None,
+                 report: Callable[[str, int, int, int], None] | None = None) -> EnrichedSource:
     domain = prepared.source.domain_id
     schema, validator = extraction_contract(domain)
     selected = tuple(window for window in prepared.windows if window.extract)
     gpu.verify_models(generation=bool(selected))
     records = {}
     rejected = 0
-    for window in selected:
-        output, proof = gpu.extract(instructions=PROMPTS[domain], text=window.text,
-                                    physical_page=window.physical_page, schema=schema)
+    reused = 0
+    for completed, window in enumerate(selected, 1):
+        if verify_source and completed % 8 == 1:
+            verify_source()
+        arguments = {"instructions": PROMPTS[domain], "text": window.text,
+                     "physical_page": window.physical_page, "schema": schema}
+        request = extraction_request(**arguments)
+        cached = progress.read(request) if progress else None
+        output, proof = cached if cached else gpu.extract(**arguments)
         if not validator.is_valid(output):
             raise InvalidAIOutput("Documentary output did not match the reviewed schema")
         ground = ground_home if domain == "home" else ground_personal
         grounded, invalid_count = ground(output, prepared, window, execution_id, proof)
+        if progress and cached is None:
+            progress.write(request, output, proof)
+        reused += cached is not None
         rejected += invalid_count
         for key, record in grounded:
             records.setdefault(key, DocumentaryRecord(window.id, window.page_revision, record, proof))
+        if report and (completed % 8 == 0 or completed == len(selected)):
+            report("extract", completed, len(selected), reused)
     indexed = []
+    reused = 0
     for offset in range(0, len(prepared.windows), MAX_EMBEDDING_BATCH):
+        if verify_source:
+            verify_source()
         batch = prepared.windows[offset: offset + MAX_EMBEDDING_BATCH]
-        vectors, proof = gpu.embed([window.text for window in batch])
+        texts = [window.text for window in batch]
+        request = embedding_request(texts)
+        cached = progress.read(request) if progress else None
+        if cached is None:
+            vectors, proof = gpu.embed(texts)
+            if progress:
+                progress.write(request, vectors, proof)
+        else:
+            rows, proof = cached
+            if len(rows) != len(batch) or any(
+                len(row) != EMBEDDING_DIMENSIONS or not math.isclose(math.hypot(*row), 1.0, rel_tol=1e-12)
+                for row in rows
+            ):
+                raise InvalidAIOutput("The saved embeddings did not match the reviewed batch")
+            vectors = tuple(tuple(row) for row in rows)
+            reused += len(batch)
         indexed.extend(IndexedWindow(window, vector, proof) for window, vector in zip(batch, vectors, strict=True))
+        if report:
+            report("embed", len(indexed), len(prepared.windows), reused)
     return EnrichedSource(prepared, execution_id, tuple(indexed), tuple(records.values()), rejected)
 
 

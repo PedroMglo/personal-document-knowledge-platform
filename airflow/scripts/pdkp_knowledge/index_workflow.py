@@ -13,6 +13,7 @@ from sources.pdkp_paperless_inventory import digest
 
 from .index_activation import activate_index, revoke_index
 from .index_selection import select_work
+from .paperless_pages import ScanSuperseded
 
 
 def prepare(*, run_dir: str, max_documents: int, paperless: dict, **scope) -> dict:
@@ -75,6 +76,8 @@ if __name__ == "__main__":
         options = json.load(sys.stdin)
         action = options.pop("action")
         result = prepare(**options) if action == "prepare" else apply_target(action=action, **options)
+    except ScanSuperseded:
+        result = {"scan_superseded": True}
     except Exception as error:
         print(f"Paperless index task failed ({type(error).__name__})", file=sys.stderr)
         sys.exit(1)

@@ -16,32 +16,40 @@ from sources.pdkp_drive import DriveAPI, DriveInventoryError, UnsupportedDocumen
 def reconcile(ledger, archive, intent):
     if intent.policy_hash != archive.policy_hash:
         raise ArchiveError("Pending publication belongs to a different archive policy")
-    task = archive.find_task(intent.correlation, intent.task_uuid)
-    if task is None:
-        # A request without an acknowledgement may still have reached Paperless.
-        return "unconfirmed"
-    if intent.task_uuid is None:
-        ledger.record_task(intent.correlation, task["task_id"])
-    if task.get("status") in {"pending", "started"}:
-        return "pending"
-    root_id, version_id = archive.task_document(task)
     new_document = intent.expected_root_id is None
-    if (new_document and root_id != version_id) or (not new_document and root_id != intent.expected_root_id):
-        raise ArchiveError("Paperless consumption returned a different root")
+    task = archive.find_task(intent.correlation, intent.task_uuid)
+    if task is not None:
+        if intent.task_uuid is None:
+            ledger.record_task(intent.correlation, task["task_id"])
+        if task.get("status") in {"pending", "started"}:
+            return "pending"
+        root_id, version_id = archive.task_document(task)
+        if (new_document and root_id != version_id) or (not new_document and root_id != intent.expected_root_id):
+            raise ArchiveError("Paperless consumption returned a different root")
+        doc = archive.root(root_id)
+    else:
+        # A durable root enables read-only recovery even after the task disappears.
+        root_id = intent.finalizing_root_id if new_document else intent.expected_root_id
+        if root_id is None:
+            return "unconfirmed"
+        doc = archive.root(root_id)
+        version_id = root_id if new_document else archive.correlated_update(doc, intent.correlation)
+        if version_id is None:
+            return "unconfirmed"
 
-    doc = archive.root(root_id)
     expected_version = (version_id, intent.sha256)
     if archive.latest_version(doc) != expected_version:
         raise ArchiveError("Paperless content differs from the publication intent")
-    archive.verify_archive(root_id)
+    archive.verify_archive(root_id, version_id, intent.sha256, correlation=intent.correlation)
     if new_document:
-        if intent.finalizing_root_id is None:
+        if intent.finalizing_root_id not in (None, root_id):
+            raise ArchiveError("Paperless owner transfer was recorded for a different root")
+        if intent.finalizing_root_id is None or doc.get("owner") == archive.policy.publisher_user_id:
             archive.verify_private_root(doc, final=False, new_document=True)
-            ledger.begin_finalization(intent.correlation, root_id)
+            if intent.finalizing_root_id is None:
+                ledger.begin_finalization(intent.correlation, root_id)
             archive.transfer_to_owner(root_id)
             doc = archive.root(root_id)
-        elif intent.finalizing_root_id != root_id:
-            raise ArchiveError("Paperless owner transfer was recorded for a different root")
     archive.verify_private_root(doc, final=True, new_document=new_document)
     if archive.latest_version(doc) != expected_version:
         raise ArchiveError("Paperless content changed during owner transfer")
@@ -64,7 +72,7 @@ def start_publication(ledger, archive, drive, folder_id, folders, revision, stag
                 archive.verify_private_root(root, final=True, new_document=False)
                 if archive.latest_version(root) != (previous.version_id, previous.sha256):
                     raise ArchiveError("Paperless has diverged from the saved document mapping")
-                archive.verify_archive(previous.root_id)
+                archive.verify_archive(previous.root_id, previous.version_id, previous.sha256)
             binding = [folder_id, file_id, version, payload.sha256, archive.policy_hash]
             correlation = hashlib.sha256(json.dumps(binding, separators=(",", ":")).encode()).hexdigest()
             reuse = previous is not None and previous.sha256 == payload.sha256

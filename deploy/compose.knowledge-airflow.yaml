@@ -1,0 +1,49 @@
+# Use with compose.yaml and compose.office.yaml after validating the Airflow index.
+name: personal-knowledge-api
+x-runtime: &runtime
+  image: ${KNOWLEDGE_IMAGE:?set reviewed Knowledge Airflow application image}
+  pull_policy: never
+  restart: unless-stopped
+  init: true
+  user: '1000:1000'
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  network_mode: host
+  tmpfs: ['/tmp:rw,noexec,nosuid,size=128m']
+  pids_limit: 128
+  environment:
+    KNOWLEDGE_CONFIG: /run/config/domains.yaml
+    KNOWLEDGE_RUNTIME_ENV_FILE: /run/secrets/runtime.json
+    KNOWLEDGE_IDENTITIES_FILE: /run/config/identities.json
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: '3'}
+services:
+  api:
+    <<: *runtime
+    command: [serve, --port, '18081']
+    volumes:
+      - ../local/production/domains.yaml:/run/config/domains.yaml:ro
+      - ../local/production/identities.json:/run/config/identities.json:ro
+      - ../local/production/api.runtime.json:/run/secrets/runtime.json:ro
+      - ../local/production/tls/pdkp_control_runtime:/run/postgres-tls/pdkp_control_runtime:ro
+      - ../local/production/tls/pdkp_home_runtime:/run/postgres-tls/pdkp_home_runtime:ro
+      - ../local/production/tls/pdkp_personal_runtime:/run/postgres-tls/pdkp_personal_runtime:ro
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:18081/healthz',timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  mcp:
+    <<: *runtime
+    command: [mcp-http, --port, '18082']
+    volumes:
+      - ../local/production/domains.yaml:/run/config/domains.yaml:ro
+      - ../local/production/identities.json:/run/config/identities.json:ro
+      - ../local/production/mcp.runtime.json:/run/secrets/runtime.json:ro
+    healthcheck:
+      test: [CMD, python, -c, "import httpx; r=httpx.get('http://127.0.0.1:18082/mcp',timeout=3,trust_env=False); raise SystemExit(0 if r.status_code==401 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

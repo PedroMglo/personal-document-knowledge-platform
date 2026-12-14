@@ -10,17 +10,39 @@ import re
 import shutil
 import subprocess
 import tarfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
+from knowledge.airflow_backup_cycle import write_journal
 from knowledge.backup import copy_offsite, file_digest
+from knowledge.db import ROOT
 from knowledge.inference_relay import MODELS
-from scripts.daily_production_backup import durable_json
-from scripts.lab_env import ROOT
-from scripts.production_databases import DIRECTORY
+from scripts.ci_inference_smoke import APPLICATION_LABEL, REVISION_LABEL
+from scripts.production_status import DIRECTORY, MANAGER_RECEIPT, deployment_status
+from scripts.promote_airflow_application import ENTRYPOINT
+
+
+def checked_images(services, metadata, release):
+    paperless, api, mcp, ollama = services
+    pins = set(services)
+    images = {image["Id"]: image for image in metadata}
+    if (api != mcp or len(pins) != 3 or set(images) != pins
+            or any(not re.fullmatch(r"sha256:[a-f0-9]{64}", pin) for pin in pins)):
+        raise ValueError("The backup requires one immutable image per application, Paperless and inference")
+    application = images[api]["Config"]
+    inference = images[ollama]["Config"]
+    if (application.get("Entrypoint") != ENTRYPOINT
+            or (application.get("Labels") or {}).get(REVISION_LABEL) != release
+            or inference.get("Entrypoint") != ["python", "-m", "knowledge.inference_runtime"]
+            or (inference.get("Labels") or {}).get(REVISION_LABEL) != release
+            or (inference.get("Labels") or {}).get(APPLICATION_LABEL) != api):
+        raise ValueError("The running images do not belong to the effective Airflow release")
+    return {"paperless": paperless, "knowledge": api, "inference": ollama}
 
 
 def main():
+    if not __debug__:
+        raise ValueError("Software recovery requires enabled Python assertions")
     os.umask(0o077)
     external = Path("/mnt/sdisk-ssd-ext")
     assert external.is_mount()
@@ -44,11 +66,19 @@ def main():
     for path in runtime.rglob("*"):
         if path.is_symlink():
             assert path.resolve().is_relative_to(runtime.resolve()), "Only reviewed internal runtime links"
-    names = ["pdkp-production-paperless-1", "pdkp-production-api-1", "pdkp-inference-ollama-1"]
-    result = subprocess.run(["docker", "inspect", "--format", "{{.Image}}", *names], capture_output=True, text=True, timeout=30, check=True)
-    images = sorted(set(result.stdout.splitlines()))
-    assert len(images) == 3 and all(re.fullmatch(r"sha256:[a-f0-9]{64}", value) for value in images)
-    info = json.loads(subprocess.run(["docker", "image", "inspect", *images], capture_output=True, timeout=30, check=True).stdout)
+    deployment = deployment_status(MANAGER_RECEIPT)
+    if not deployment["ready"]:
+        raise ValueError("An effective PDKP production release is required")
+    release = deployment["release"]
+    names = ["pdkp-production-paperless-1", "pdkp-production-api-1", "pdkp-production-mcp-1",
+             "pdkp-inference-ollama-1"]
+    result = subprocess.run(["docker", "inspect", "--type", "container", "--format", "{{.Image}}", *names],
+                            capture_output=True, text=True, timeout=30, check=True)
+    services = result.stdout.splitlines()
+    info = json.loads(subprocess.run(["docker", "image", "inspect", *sorted(set(services))],
+                                    capture_output=True, timeout=30, check=True).stdout)
+    pins = checked_images(services, info, release)
+    images = sorted(pins.values())
     for image in info:
         for entry in image["Config"].get("Env", []):
             key, value = entry.split("=", 1)
@@ -64,7 +94,7 @@ def main():
     required = sum(image["Size"] for image in info) + blob_bytes * 2
     required += sum(path.stat().st_size for path in runtime.rglob("*") if path.is_file())
     assert shutil.disk_usage(DIRECTORY).free > required * 2 and shutil.disk_usage(external).free > required * 2
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
     directory = DIRECTORY / ("software-recovery-" + stamp)
     directory.mkdir(mode=0o700)
     weights = directory / "model-blobs"
@@ -79,12 +109,12 @@ def main():
     subprocess.run(["docker", "image", "save", "--output", str(image_file), *images], capture_output=True, timeout=900, check=True)
     print(json.dumps({"stage": "images_saved", "images": len(images)}), flush=True)
     manifest = {"kind": "offline-public-software-recovery", "private_documents_or_credentials_included": False,
-        "container_volumes_included": False, "images": images, "images_tar_sha256": file_digest(image_file),
+        "container_volumes_included": False, "release": release, "images": pins,
+        "images_tar_sha256": file_digest(image_file),
         "ollama": {"version": "0.24.0", "binary_sha256": file_digest(runtime / "bin/ollama")},
         "models": MODELS, "model_manifests": manifest_pins,
-        "blobs": blobs,
-        "pif_runtime": "Separate owner recovery payload; do not substitute the old published 0.5 runtime"}
-    durable_json(directory / "SOFTWARE_MANIFEST.json", manifest)
+        "blobs": blobs}
+    write_journal(directory / "SOFTWARE_MANIFEST.json", manifest)
     archive = directory / ("pdkp-software-" + stamp + ".tar")
     with tarfile.open(archive, "w") as bundle:
         bundle.add(image_file, arcname="images.tar")
@@ -99,12 +129,13 @@ def main():
     checksum = file_digest(copied)
     assert checksum == file_digest(archive)
     report = {"status": "PASS", "kind": manifest["kind"], "archive": archive.name, "sha256": checksum,
-        "bytes": archive.stat().st_size, "custom_images": 3, "installed_models": 2,
+        "bytes": archive.stat().st_size, "release": release, "custom_images": len(pins),
+        "installed_models": len(MODELS),
         "runtime_version": "0.24.0", "offsite_sha256_matches": True,
         "private_documents_or_credentials_included": False, "models_downloaded_or_changed": False,
-        "inference_executed": False, "pif_owner_payload_separate": True}
-    durable_json(directory / "result.private.json", report)
-    durable_json(DIRECTORY / "software-recovery.latest.private.json", {"directory": str(directory)})
+        "inference_executed": False}
+    write_journal(directory / "result.private.json", report)
+    write_journal(DIRECTORY / "software-recovery.latest.private.json", {"directory": str(directory)})
     print(json.dumps(report), flush=True)
 
 
@@ -114,7 +145,7 @@ if __name__ == "__main__":
     except Exception as exc:
         import traceback
 
-        durable_json(DIRECTORY / "software-recovery-error.private.json", {
+        write_journal(DIRECTORY / "software-recovery-error.private.json", {
             "error_type": type(exc).__name__, "traceback": traceback.format_exc(),
         })
         print(json.dumps({"status": "FAIL", "error_type": type(exc).__name__, "details": "private"}))

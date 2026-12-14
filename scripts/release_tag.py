@@ -14,7 +14,7 @@ def main():
     parser.add_argument("--tag", required=True)
     parser.add_argument("--push", action="store_true")
     args = parser.parse_args()
-    candidate = verify(args.directory)
+    candidate = verify(args.directory, require_airflow=True)
     assert TAG.fullmatch(args.tag) and TAG.fullmatch(args.tag)[1] == candidate["version"]
     result = subprocess.run(["git", "status", "--porcelain"], capture_output=True, check=True)
     assert not result.stdout, "Review and commit source changes before signing a release"

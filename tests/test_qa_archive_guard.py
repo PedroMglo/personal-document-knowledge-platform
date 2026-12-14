@@ -8,7 +8,6 @@ from scripts.qa_guard import require_legacy_archive_available
 @pytest.mark.parametrize("module,entry", [
     ("scripts.lab_bootstrap", "main"),
     ("scripts.lab_paperless", "setup"),
-    ("scripts.e2e_pif_050", "archive_setup"),
 ])
 def test_promoted_archive_refused_before_any_side_effect(tmp_path, monkeypatch, module, entry):
     marker = tmp_path / "local/production/paperless-cutover.private.json"
@@ -25,7 +24,7 @@ def test_promoted_archive_refused_before_any_side_effect(tmp_path, monkeypatch, 
     else:
         monkeypatch.setattr(target.httpx, "Client", forbidden)
     with pytest.raises(RuntimeError, match="Historical QA targets"):
-        getattr(target, entry)(*([{}] if entry == "archive_setup" else []))
+        getattr(target, entry)()
 
 
 def test_fresh_disposable_checkout_can_prepare_archive(tmp_path):

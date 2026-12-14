@@ -14,7 +14,7 @@ reiniciados serviços. Commits/push continuam suspensos.
 
 O inventário v1 foi preservado byte a byte, SHA-256
 `a5608d6830ad4d60ed63c2b73c37b26321dde087150b202c17ddbc6b2b831916`.
-O novo [manifesto v2](../contracts/pif-onboarding-v2/manifest.json) tem SHA-256
+O novo manifesto v2 (`contracts/pif-onboarding-v2/manifest.json`, na revisão histórica) tem SHA-256
 `e3ead7ca6d99c6d0caf496d2222dbb13727dbbc7890f5b945295e613bbf3704c`.
 Cada ficheiro tem hash no manifesto. A geração lê apenas o inventário público
 revisto, schemas/manifests públicos e migrações deste projeto; não lê `local/`,
@@ -22,8 +22,8 @@ ficheiros privados de QA, valores de DSN/token ou owner IDs.
 
 | Domínio | Datasets completos | Pipeline com mappings | Tipos SQL / PK | DDL de referência |
 |---|---|---|---|---|
-| home | [9 contratos](../contracts/pif-onboarding-v2/home.datasets.json) | [template](../contracts/pif-onboarding-v2/home.pipeline.json) | [metadata](../contracts/pif-onboarding-v2/home.sql-metadata.json) | [migrações ordenadas](../contracts/pif-onboarding-v2/home.ddl-reference.sql) |
-| personal | [3 contratos](../contracts/pif-onboarding-v2/personal.datasets.json) | [template](../contracts/pif-onboarding-v2/personal.pipeline.json) | [metadata](../contracts/pif-onboarding-v2/personal.sql-metadata.json) | [migrações ordenadas](../contracts/pif-onboarding-v2/personal.ddl-reference.sql) |
+| home | 9 contratos (`contracts/pif-onboarding-v2/home.datasets.json`, na revisão histórica) | template (`contracts/pif-onboarding-v2/home.pipeline.json`, na revisão histórica) | metadata (`contracts/pif-onboarding-v2/home.sql-metadata.json`, na revisão histórica) | migrações ordenadas (`contracts/pif-onboarding-v2/home.ddl-reference.sql`, na revisão histórica) |
+| personal | 3 contratos (`contracts/pif-onboarding-v2/personal.datasets.json`, na revisão histórica) | template (`contracts/pif-onboarding-v2/personal.pipeline.json`, na revisão histórica) | metadata (`contracts/pif-onboarding-v2/personal.sql-metadata.json`, na revisão histórica) | migrações ordenadas (`contracts/pif-onboarding-v2/personal.ddl-reference.sql`, na revisão histórica) |
 
 Todos incluem record_schemas, record_types, columns, vector_columns e partitioning
 source, sem secret_ref/DSN/token. Os doze contract_sha256 podem agora ser

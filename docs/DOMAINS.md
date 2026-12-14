@@ -81,7 +81,6 @@ Repetir o registo é idempotente dentro da mesma propriedade. Colisões com sche
 externos, pg_*, information_schema e nomes de serviço são recusadas. Criar divisão
 é uma operação de migração; os agentes não recebem DDL. Uma view não substitui ACL.
 
-No laboratório, tests/test_postgres.py e tests/test_paperless_e2e.py demonstram
-schemas por divisão, inventário, movimento/histórico, duas bases e duas rotas para
-a mesma fonte com revogação independente. Não foram criados domínios especulativos
-na instância pessoal.
+Os testes PostgreSQL verificam o inventário e os schemas por divisão, incluindo
+movimento e histórico. O ensaio da aplicação usa PostgreSQL e verifica isolamento
+entre domínios e revogação independente através de REST e MCP.

@@ -66,15 +66,6 @@ def test_wrong_page_nonliteral_quote_and_unsupported_fields_are_rejected():
     ]
 
 
-def test_plugin_vendors_the_same_pure_grounding_policy():
-    from pathlib import Path
-
-    root = Path(__file__).resolve().parents[1]
-    assert (root / "airflow/scripts/pdkp_ai/grounding.py").read_bytes() == (
-        root / "processors/home_ai/pif_home_ai/_grounding.py"
-    ).read_bytes()
-
-
 def test_ollama_configs_cannot_authorize_cpu_or_unpinned_models():
     from knowledge.config import EmbeddingConfig, LocalLLMConfig
 

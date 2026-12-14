@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
@@ -14,16 +15,17 @@ from uuid import UUID, uuid4
 
 import psycopg2
 from dlt.pipeline.pipeline import Pipeline
-from pdkp_ai.model_policy import CHAT_MODEL, EMBEDDING_DIMENSIONS, EMBEDDING_MODEL, MODELS
-from pdkp_ai.private_gateway import GPUReceipt
+from pdkp_ai.model_policy import CHAT_MODEL, EMBEDDING_DIMENSIONS, EMBEDDING_MODEL, MODELS, input_digest
+from pdkp_ai.private_gateway import GPUReceipt, embedding_request, extraction_request
 from pdkp_knowledge.archive_reviews import archive_documentary_reviews
 from pdkp_knowledge.build_routes import build
 from pdkp_knowledge.index_activation import activate_index, connect, revoke_index
 from pdkp_knowledge.index_selection import IndexSelection, IndexTarget, select_work
 from pdkp_knowledge.index_workflow import apply_target, prepare
 from pdkp_knowledge.paperless_pages import ObservationChanged
+from pdkp_knowledge.scan_receipt import record_scan
 from pipelines.paperless_index import committed_receipt, stage_document
-from pipelines.paperless_inventory import load_paperless_inventory
+from pipelines.paperless_inventory import load_paperless_inventory, load_registered_inventory
 from psycopg2 import sql
 from psycopg2.extras import Json
 from sources.pdkp_paperless_inventory import PaperlessReader, source_scope
@@ -59,12 +61,13 @@ class FixtureGPU:
             "subject": "bomba Boreal", "predicate": "caudal", "value": "25 litros", "documentary_status": "documented",
             "evidence": evidence,
         }]}
-        return output, GPUReceipt(CHAT_MODEL, MODELS[CHAT_MODEL], "a" * 64, 4096)
+        request = extraction_request(instructions=instructions, text=text, physical_page=physical_page, schema=schema)
+        return output, GPUReceipt(CHAT_MODEL, MODELS[CHAT_MODEL], input_digest(request), 4096)
 
     def embed(self, texts):
         assert texts == [TEXT]
         vector = (1.0, *([0.0] * (EMBEDDING_DIMENSIONS - 1)))
-        return (vector,), GPUReceipt(EMBEDDING_MODEL, MODELS[EMBEDDING_MODEL], "b" * 64, 4096)
+        return (vector,), GPUReceipt(EMBEDDING_MODEL, MODELS[EMBEDDING_MODEL], input_digest(embedding_request(texts)), 4096)
 
 
 @unittest.skipUnless("PDKP_INDEX_DBT_BINARY" in os.environ, "requires disposable TLS PostgreSQL and native dbt")
@@ -129,6 +132,70 @@ class PaperlessIndexPostgresTest(unittest.TestCase):
             pdf_python=sys.executable, page_policy={}, gpu_socket="/run/fixture/gpu.sock", gpu_relay_uid=1000,
             load_ids=loads, paperless_id=identifier, source_uuid=source_uuid, reindex_nonce=reindex_nonce,
         )
+
+    def test_first_scan_rechecks_sources_and_routes_that_predate_the_checkpoint(self):
+        migrations = Path(os.environ["PDKP_INDEX_FIXTURE_MIGRATIONS"])
+        policy, database, _, state = self.domain("home", "_cutover")
+        control = "pdkp_control_cutover_fixture"
+        self.sql("postgres", sql.SQL("CREATE DATABASE {}").format(sql.Identifier(control)))
+        for path in sorted((migrations / "control").glob("*.sql")):
+            self.sql(control, path.read_text())
+        for folder in ("migrations", "index"):
+            for path in sorted((migrations / folder).glob("*.sql")):
+                self.sql(database["database"], path.read_text())
+        config = {**policy, "id": "home", "embedding": {
+            "provider": "ollama", "model": EMBEDDING_MODEL, "revision": MODELS[EMBEDDING_MODEL],
+            "dimension": EMBEDDING_DIMENSIONS,
+        }}
+        config.pop("domain_id")
+        self.sql(control, """
+            INSERT INTO domains(id,database_name,adapter,route_revision,configuration,enabled)
+            VALUES ('home',%s,'home',1,%s,true),('personal','fixture_unrelated','generic',1,'{}',true);
+            INSERT INTO document_routes(domain_id,paperless_id,state)
+            VALUES ('home',41,'active'),('home',51,'pending'),('personal',61,'active');
+        """, (database["database"], Json(config)))
+        canonical = str(uuid4())
+        self.sql(database["database"], """
+            INSERT INTO documents.sources(id,paperless_id,title,state)
+            VALUES (%s,31,'Previously indexed', 'active'),(gen_random_uuid(),41,'Previously indexed','active')
+        """, (canonical,))
+        self.fixture.details[31] = self.fixture.document(31, [1, 2])
+        self.fixture.archives[31] = True
+        access = dict(policy=policy, paperless={"base": "http://paperless.example.invalid", "token": "synthetic"},
+                      control_database={**self.common, "database": control}, control_database_name=control)
+
+        def inventory():
+            return load_registered_inventory(**access, credentials=database, state_dir=str(state)).loads_ids
+
+        first = inventory()
+        self.assertTrue(self.verify(policy, database, first)["validated"])
+        loads = inventory()
+        self.assertTrue(self.verify(policy, database, loads)["validated"])
+        self.assertEqual(self.sql(database["database"], """
+            SELECT visible_approved,changes FROM pdkp_raw.paperless_scans ORDER BY observed_at
+        """), [(2, 4), (2, 0)])
+        self.assertFalse(any(path.startswith("/api/documents/61/") for _, path, _ in self.fixture.calls))
+        options = dict(policy=policy, database=database, control_database=access["control_database"],
+                       control_database_name=control, load_ids=loads)
+        selected = select_work(**options, page_policy={})
+        self.assertEqual(selected.revocations, (41, 51))
+        self.assertIn(IndexTarget(31, UUID(canonical), None), selected.candidates)
+
+        self.fixture.details[41] = self.fixture.document(41, [1, 2])
+        self.fixture.archives[41] = True
+        with self.assertRaises(ObservationChanged):
+            revoke_index(**options, paperless=access["paperless"], paperless_id=41)
+        del self.fixture.details[41]
+        for identifier in selected.revocations:
+            self.assertEqual(revoke_index(**options, paperless=access["paperless"], paperless_id=identifier), {
+                "revoked": True,
+            })
+        self.assertEqual(self.sql(control, "SELECT paperless_id,state FROM document_routes ORDER BY paperless_id"), [
+            (41, "revoked"), (51, "revoked"), (61, "active"),
+        ])
+        self.assertEqual(self.sql(database["database"], """
+            SELECT id::text,state FROM documents.sources WHERE paperless_id=31
+        """), [(canonical, "active")])
 
     def test_native_delivery_provenance_retry_scope_and_revocation(self):
         staged = {}
@@ -229,6 +296,105 @@ class PaperlessIndexPostgresTest(unittest.TestCase):
         self.assertTrue(self.verify(policy, database, restored, [resumed])["validated"])
         self.assertEqual(self.sql(dbname, "SELECT count(*) FROM pdkp_index_raw.paperless_index_candidates"), [(9,)])
 
+    def test_webhook_acknowledgement_waits_for_current_scans_from_both_domains(self):
+        migrations = Path(os.environ["PDKP_INDEX_FIXTURE_MIGRATIONS"])
+        control = "pdkp_control_webhook_fixture"
+        self.sql("postgres", sql.SQL("CREATE DATABASE {}").format(sql.Identifier(control)))
+        for path in sorted((migrations / "control").glob("*.sql")):
+            self.sql(control, path.read_text())
+
+        domains = {}
+        for name, folder in (("home", "migrations"), ("personal", "generic")):
+            policy, database, _, state = self.domain(name, "_hooks")
+            for path in sorted((migrations / folder).glob("*.sql")):
+                self.sql(database["database"], path.read_text())
+            config = {**policy, "id": name, "embedding": {
+                "provider": "ollama", "model": EMBEDDING_MODEL, "revision": MODELS[EMBEDDING_MODEL],
+                "dimension": EMBEDDING_DIMENSIONS,
+            }}
+            self.sql(control, """
+                INSERT INTO public.domains(id,database_name,adapter,route_revision,configuration,enabled)
+                VALUES (%s,%s,%s,1,%s,true)
+            """, (name, policy["database"], name, Json(config)))
+            role = f"fixture_webhook_{name}"
+            self.sql("postgres", sql.SQL("CREATE ROLE {} LOGIN PASSWORD %s").format(sql.Identifier(role)),
+                     (self.common["password"],))
+            domains[name] = policy, database, state, {**self.common, "database": control, "username": role}
+
+        grants_path = Path(__file__).resolve().parents[2] / "scripts/sql/002_control_catalogue_grants.sql"
+        test_env = {**os.environ, "PGPASSWORD": self.common["password"], "PGSSLMODE": "verify-full",
+                    "PGSSLROOTCERT": os.environ["PDKP_INDEX_PG_CERT"]}
+        subprocess.run(["psql", "-X", "-h", self.common["host"], "-p", str(self.common["port"]),
+                        "-U", self.common["username"], "-d", control, "-v", f"catalogue_database={control}",
+                        "-v", "home_role=fixture_webhook_home", "-v", "personal_role=fixture_webhook_personal",
+                        "-f", grants_path], env=test_env, check=True, capture_output=True, timeout=30)
+
+        def capture(name):
+            policy, database, state, scoped = domains[name]
+            loads = load_registered_inventory(policy=policy, credentials=database,
+                                              paperless={"base": "http://paperless.example.invalid",
+                                                         "token": "synthetic"},
+                                              state_dir=str(state), control_database=scoped,
+                                              control_database_name=control).loads_ids
+            self.assertTrue(self.verify(policy, database, loads)["validated"])
+            return loads
+
+        def publish(name, loads):
+            policy, database, _, scoped = domains[name]
+            return record_scan(policy=policy, database=database, control_database_name=control,
+                               control_database=scoped, load_ids=loads)
+
+        def hints():
+            return dict(self.sql(control, "SELECT paperless_id,processed_at FROM public.webhook_hints"))
+
+        self.sql(control, """
+            INSERT INTO public.webhook_hints(paperless_id,processed_at) VALUES (10,'2026-01-01T00:00:00Z');
+            INSERT INTO public.webhook_hints(paperless_id) VALUES (11)
+        """)
+        previous = hints()[10]
+        self.fixture.visible = []
+        original_observe = PaperlessReader.observe
+
+        def during_observation(reader, *args, **kwargs):
+            self.sql(control, "INSERT INTO public.webhook_hints(paperless_id) VALUES (12)")
+            return original_observe(reader, *args, **kwargs)
+
+        with patch.object(PaperlessReader, "observe", autospec=True, side_effect=during_observation):
+            home = capture("home")
+        personal = capture("personal")
+        self.assertEqual(hints(), {10: previous, 11: None, 12: None})
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            home_receipt = executor.submit(publish, "home", home)
+            personal_receipt = executor.submit(publish, "personal", personal)
+            self.assertEqual(home_receipt.result(), {"recorded": True})
+            self.assertEqual(personal_receipt.result(), {"recorded": True})
+        after = hints()
+        self.assertEqual(after[10], previous)
+        self.assertIsNotNone(after[11])
+        self.assertIsNone(after[12])
+        self.assertEqual(publish("home", home), {"recorded": True})
+        self.assertEqual(hints(), after)
+
+        self.sql(control, """
+            UPDATE public.domains SET route_revision=2,
+                configuration=jsonb_set(configuration,'{route_revision}','2')
+            WHERE id='personal'
+        """)
+        self.assertEqual(publish("home", capture("home")), {"recorded": True})
+        self.assertIsNone(hints()[12])
+        policy, database, state, scoped = domains["personal"]
+        domains["personal"] = {**policy, "route_revision": 2}, database, state, scoped
+        self.assertEqual(publish("personal", capture("personal")), {"recorded": True})
+        self.assertEqual(hints()[11], after[11])
+        self.assertIsNotNone(hints()[12])
+
+        for name, (_, _, _, scoped) in domains.items():
+            with closing(connect(scoped, control)) as connection, connection, connection.cursor() as cursor:
+                cursor.execute("SELECT id FROM public.domains")
+                self.assertEqual(cursor.fetchall(), [{"id": name}])
+                with self.assertRaises(psycopg2.errors.InsufficientPrivilege):
+                    cursor.execute("SELECT paperless_id FROM public.webhook_hints")
+
     def test_activation_retry_and_revocation_preserve_documentary_generations(self):
         migrations = Path(os.environ["PDKP_INDEX_FIXTURE_MIGRATIONS"])
         policy, database, writer, state = self.domain("home", "_activation")
@@ -253,6 +419,9 @@ class PaperlessIndexPostgresTest(unittest.TestCase):
         self.sql("postgres", "CREATE ROLE fixture_control_activator LOGIN PASSWORD %s", (self.common["password"],))
         self.sql(control, """
             GRANT SELECT ON domains TO fixture_control_activator;
+            GRANT UPDATE (last_paperless_scan_at, last_paperless_scan_load_id, last_paperless_scan_route_revision,
+                           last_paperless_webhook_cutoff)
+                ON domains TO fixture_control_activator;
             GRANT SELECT, INSERT, UPDATE ON document_routes TO fixture_control_activator;
             GRANT INSERT ON audit_events TO fixture_control_activator;
             GRANT USAGE ON SEQUENCE audit_events_id_seq TO fixture_control_activator;
@@ -279,10 +448,17 @@ class PaperlessIndexPostgresTest(unittest.TestCase):
         self.fixture.visible = []
         empty = self.observe(policy, database, state)
         self.verify(policy, database, empty)
+        self.assertEqual(record_scan(**scoped_options, load_ids=empty), {"recorded": True})
         self.assertEqual(plan(empty), IndexSelection((), ()))
         self.fixture.visible = [1, 2]
         loads = self.observe(policy, database, state)
         self.verify(policy, database, loads)
+        self.assertEqual(record_scan(**scoped_options, load_ids=loads), {"recorded": True})
+        self.assertEqual(record_scan(**scoped_options, load_ids=loads), {"recorded": True})
+        recorded, = self.sql(control, "SELECT last_paperless_scan_load_id FROM domains WHERE id='home'")[0]
+        self.assertIn(recorded, loads)
+        with self.assertRaises(ObservationChanged):
+            record_scan(**scoped_options, load_ids=empty)
         with self.assertRaises(ObservationChanged):
             plan(empty)
         new = plan(loads)
@@ -352,10 +528,30 @@ class PaperlessIndexPostgresTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "work reference"):
             apply_target(action="stage", run_dir=run_dir, target=target, load_ids=loads, policy=policy,
                          page_policy={"extraction_pages": [2]})
-        receipt = apply_target(action="stage", run_dir=run_dir, target=target, load_ids=loads, policy=policy,
-                               database={**database, "username": writer}, state_dir=str(state), paperless=paperless,
-                               pdf_python=sys.executable, page_policy={}, gpu_socket="/run/fixture/gpu.sock",
-                               gpu_relay_uid=1000)
+        arrived = []
+        original_embed = self.gpu.return_value.embed
+
+        def rescan_during_inference(texts):
+            arrived.extend(self.observe(policy, database, state))
+            self.verify(policy, database, arrived)
+            return original_embed(texts)
+
+        stage_settings = dict(action="stage", policy=policy, database={**database, "username": writer},
+                              state_dir=str(state), paperless=paperless, pdf_python=sys.executable,
+                              page_policy={}, gpu_socket="/run/fixture/gpu.sock", gpu_relay_uid=1000)
+        with patch.object(self.gpu.return_value, "embed", side_effect=rescan_during_inference):
+            receipt = apply_target(run_dir=run_dir, target=target, load_ids=loads, **stage_settings)
+        self.assertNotEqual(arrived, loads)
+        with self.assertRaises(ObservationChanged):
+            apply_target(action="publish", run_dir=run_dir, target=target, load_ids=loads,
+                         **scoped_options, paperless=paperless, page_policy={}, receipt=receipt)
+        loads = arrived
+        run_dir = str(self.scratch / "later_verified_event")
+        target, = prepare(**scoped_options, load_ids=loads, paperless=paperless, page_policy={}, run_dir=run_dir,
+                          max_documents=5)["targets"]
+        with patch.object(self.gpu.return_value, "extract", side_effect=AssertionError("Unexpected repeat inference")):
+            self.assertEqual(apply_target(run_dir=run_dir, target=target, load_ids=loads, **stage_settings),
+                             {**receipt, "existing": True})
         self.verify(policy, database, loads, [receipt])
         options = {**scoped_options, "paperless": paperless, "load_ids": loads, "paperless_id": 1}
 

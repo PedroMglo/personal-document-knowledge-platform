@@ -19,4 +19,4 @@ credentials:
 request:
   project_id: pdkp
   required_by: [pdkp.home.reconcile_paperless]
-  justification: Carregar inventário e estado dlt apenas nos schemas raw e staging do domínio home, com identidade dedicada à ingestão.
+  justification: Carregar inventário e estado dlt nos schemas raw e staging de home e ler somente o ID Paperless e o estado das fontes já registadas nesse domínio para revalidar a autorização.

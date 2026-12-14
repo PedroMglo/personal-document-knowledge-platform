@@ -5,19 +5,18 @@
 
 O teu arquivo pessoal para manuais, garantias, faturas, contratos, veículos,
 projetos e outros documentos nos [formatos suportados](docs/FORMATS.md).
-O **Paperless guarda os documentos e faz OCR**. A **PIF processa o conteúdo
-autorizado com IA local na GPU** e encaminha os resultados para bases PostgreSQL
-independentes. A **Knowledge API e o MCP** permitem consultar esses dados com
-fontes e permissões verificadas. A casa é um dos domínios possíveis.
+O **Paperless guarda os documentos e faz OCR**. O **Airflow** coordena a ingestão
+do Drive autorizado e a publicação do índice, com inferência local na GPU.
+A **Knowledge API e o MCP** consultam o PostgreSQL, com fontes e permissões
+verificadas no Paperless.
 
 **Começar:** [Abrir Paperless](https://fedora.tailbdd92e.ts.net:8444/) ·
 [Guia do Paperless e das tags](docs/PAPERLESS_GUIDE.md) ·
 [Rotinas diárias](docs/DAILY_USE.md) · [Índice da documentação](docs/README.md)
 
-[Automação, Drive e origens autorizadas](docs/AUTOMATION_AND_SOURCES.md) explica
-o percurso sem comandos diários e distingue os componentes ativos da integração
-Drive ainda por fechar com a PIF. A versão `v0.3.0-rc.1` já passou o CI/dev e foi
-publicada; a aceitação integral de documentos longos continua pendente.
+O percurso da ingestão e indexação está em [Automação, Drive e origens
+autorizadas](docs/AUTOMATION_AND_SOURCES.md). O [runbook](airflow/docs/runbook.md)
+indica as provas necessárias antes da promoção em produção.
 
 ## Usar no dia a dia
 
@@ -40,45 +39,10 @@ publicada; a aceitação integral de documentos longos continua pendente.
    para conferir a resposta. Revê propostas da IA antes de as tratar como factos
    confirmados; equipamento documentado não significa equipamento instalado.
 
-**Estado atual — 2026-11-07:** a execução até produção está autorizada.
-O serviço diário voltou a terminar com sucesso depois da recuperação de uma
-recusa PIF anterior à captura. O backup fresco está cifrado e verificado no
-SanDisk, o reconciler retomou e o diagnóstico devolveu `READY`.
-O acesso autenticado ao portal também foi confirmado por ti noutro dispositivo.
-O ensaio integral do PDF83páginas atingiu o orçamento de inferência e foi
-cancelado. A PIF está a receber o pedido aprovado de suporte configurável3h e
-retoma; a release estável fica bloqueada por esse ensaio. Ver
-[incidente009](docs/incidents/KNOWLEDGE-AI-BUDGET-009.md).
-**Delta do backup coordenado:** o novo callback oficial passou captura,
-cifra/cópia SanDisk e retoma; a agenda está novamente ativa. Os checkpoints
-anteriores estão preservados. Ver
-[estado deste delta](docs/COORDINATED_BACKUP.md).
-Paperless, API e MCP já estão nas quatro bases
-novas do PostgreSQL existente, com mTLS. O arquivo preserva todos os documentos (17 visíveis à identidade de verificação) e
-a tua conta/password. O reconciler está **ativo**. Os domínios `home` e
-`personal` concluíram as primeiras execuções na PIF central e continuam sem
-fontes autorizadas: as ACL dos documentos privados foram preservadas.
-O percurso final PIF/IA/GPU/SQL/REST/MCP passou em dois domínios sintéticos;
-a prova com documentos reais está nos perfis QA. A cobertura da extração
-permanece parcial e requer revisão humana.
-O acesso HTTPS Tailscale está aplicado e o login Paperless foi confirmado
-também noutro dispositivo da tailnet.
-Estado detalhado: [PRODUCTION_CUTOVER.md](docs/PRODUCTION_CUTOVER.md).
-Office/EML já passaram o fluxo PIF/IA/SQL e consultas com fontes em QA;
-a qualidade de extração continua parcial. A PIF tem agora o controlo PostgreSQL
-preparado e API/worker centrais promovidos pelo respetivo owner à candidata
-revista0.6.0. O runtime GPU definitivo passou inferência e isolamento.
-O backup diário está agendado para03:15, com atraso até5min. O primeiro arquivo
-foi cifrado, copiado para o SanDisk e restaurado em quatro bases QA novas,
-com todos os dados e sequências conferidos. A PIF gere as credenciais, lidas de
-quatro diretórios por papel em modo só de leitura, com rotação automática pela
-PIF. Confirmaste a chave de produção guardada no KeePassXC; a chave dos testes
-antigos continua sem confirmação e não é necessária para estes backups diários.
-Ver [execução de produção atual](docs/PRODUCTION_EXECUTION_20261104.md).
-Ver [chaves e recuperação](docs/RECOVERY_KEYS.md).
-O novo pedido do proprietário autoriza o fecho versionado/publicação desta
-Knowledge Platform. A suspensão própria da PIF permanece. Alterações persistentes
-do anfitrião mantêm o processo e commits focados em sysworkspace.
+Os dados e as permissões do Paperless ficam no arquivo existente. O estado da
+produção anterior e os recibos associados estão no
+[histórico de produção](docs/PRODUCTION_CUTOVER.md). A disponibilidade desta
+revisão verifica-se pelo recibo GitOps do gestor e pelas execuções em produção.
 
 ## Onde abrir e qual perfil escolher
 
@@ -121,17 +85,10 @@ Os restantes exemplos pressupõem o terminal na raiz deste projeto.
 
 ## Como tudo se liga
 
-[![Arquitetura completa](docs/architecture/assets/platform.png)](docs/architecture/assets/platform.svg)
-
-[Abrir diagrama com zoom](docs/architecture/index.html) ·
-[SVG vetorial](docs/architecture/assets/platform.svg) ·
-[Arquitetura e fluxos detalhados](docs/ARCHITECTURE.md)
-
-Os agentes consultam **API/MCP sobre o conhecimento PostgreSQL**. A API verifica
-a autorização atual no Paperless antes de recuperar conteúdo; os originais
-continuam no Paperless. A PIF é o motor externo de execução e encaminhamento.
-Esta plataforma fornece políticas, modelos de domínio, processors próprios,
-proveniência e consulta. Não existe um segundo motor PIF.
+A aplicação consulta os índices PostgreSQL por domínio. A API confere a versão e
+a autorização atual no Paperless antes de devolver conteúdo. O arquivo retém
+os originais e o Airflow publica o índice depois de validar a geração.
+Ver a [arquitetura Airflow](airflow/docs/architecture.md).
 
 ## Agentes e MCP
 
@@ -155,14 +112,14 @@ Também existe transporte MCP HTTP autenticado. Ver
 | Encontrar código, contratos, migrações e configurações | [REPOSITORY_MAP.md](docs/REPOSITORY_MAP.md) |
 | Criar um domínio para outro projeto/tema | [DOMAINS.md](docs/DOMAINS.md) |
 | Instalar, atualizar e preparar produção | [PRODUCTION.md](docs/PRODUCTION.md), [OPERATIONS.md](docs/OPERATIONS.md) |
-| Integrar a PIF e conhecer os contratos | [PIF_INTEGRATION.md](docs/PIF_INTEGRATION.md) |
-| Fazer backup e restauro | [BACKUP_RESTORE.md](docs/BACKUP_RESTORE.md) |
-| Saber o que foi realmente validado | [Relatório E2E](E2E_VALIDATION_REPORT.md), [PIF 0.5](docs/PIF_0_5_VALIDATION.md) |
+| Configurar ingestão, indexação e deploy | [Runbook Airflow](airflow/docs/runbook.md) |
+| Fazer backup e restauro | [Procedimento Airflow](airflow/docs/runbook.md#backup-e-restauro-da-aplicação-airflow) |
+| Consultar os ensaios e a aceitação | [Runbook Airflow](airflow/docs/runbook.md#ensaio-do-dag), [histórico E2E](E2E_VALIDATION_REPORT.md) |
 
 ## Desenvolvimento
 
 Python 3.11+, uv e Docker/Compose existentes. Cada projeto gere as suas dependências;
-não se instala outro servidor PostgreSQL de produção. A PIF é um projeto separado.
+os ambientes usam apenas os destinos PostgreSQL aprovados.
 
 ```sh
 make setup       # venv local e dependências fixadas no lockfile
@@ -176,7 +133,7 @@ make docs-check  # verifica ligações e artefactos da documentação
 
 Os comandos `lab-*` são ferramentas de ensaio. **Não repetir `lab-import` nem
 bootstrap para arrancar o arquivo existente**: há documentos privados nesse ambiente.
-`lab-restore` antigo foi desativado; usar o procedimento revisto de restauro isolado.
+O ensaio de recuperação usa o procedimento Airflow de restauro isolado.
 Configuração, segredos, resultados privados e modelos ficam fora dos fontes,
 sob `local/` ou nos volumes aprovados. Mudanças no anfitrião/rede seguem o processo
 `sysworkspace`, com autorização e recuperação.

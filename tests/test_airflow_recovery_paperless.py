@@ -6,16 +6,22 @@ import json
 import os
 import subprocess
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 import psycopg
 import pytest
+import yaml
 from psycopg import sql
 from reportlab.pdfgen import canvas
 from test_airflow_recovery_postgres import RELEASE, command, db_at
 
+from knowledge.airflow_backup_cycle import completed_archive, run_cycle, wait_ready
+from knowledge.airflow_recovery import AIRFLOW_STATE_VOLUMES, MEMBERS, REQUIRED_RELATIONS, restore
 from knowledge.airflow_recovery import BROKER as BROKER_MEMBER
-from knowledge.airflow_recovery import MEMBERS, REQUIRED_RELATIONS, capture, restore
+from knowledge.backup import copy_offsite, file_digest
 
 pytestmark = [pytest.mark.integration, pytest.mark.skipif(
     os.environ.get("PDKP_RECOVERY_FIXTURE") != "yes" or "PDKP_RECOVERY_PAPERLESS_IMAGE" not in os.environ,
@@ -27,6 +33,8 @@ APP_ROLE = "pdkp_dr_native_paperless_app"
 ADMIN = "fixture_archive_admin"
 PASSWORD = "synthetic-paperless-recovery-only"
 PDF_TEXT = "PDKP RESTORE FIXTURE 43192"
+COMPOSE_LABELS = ("--label", "com.docker.compose.project=pdkp-recovery-fixture")
+HEALTH_TIMING = ("--health-interval", "1s", "--health-timeout", "3s", "--health-retries", "30")
 HTTP = """
 import base64, json, sys
 import requests
@@ -56,12 +64,13 @@ def docker(*args, input=None, check=True):
 
 @contextmanager
 def container(network_owner, image, *arguments, settings=()):
-    cid = docker("run", "--pull", "never", "--detach", "--network", f"container:{network_owner}",
+    network = f"container:{network_owner}" if network_owner else "none"
+    cid = docker("run", "--pull", "never", "--detach", "--network", network,
                  "--label", "pdkp.scope=disposable-restore-test", *settings, image, *arguments).stdout.strip()
     try:
         yield cid
     finally:
-        docker("rm", "--force", cid)
+        docker("rm", "--force", "--volumes", cid)
 
 
 def request(cid, method, path, *, token=None, data=None, upload=None, expected=200):
@@ -91,7 +100,9 @@ def paperless(network_owner, database, files, config, *, bootstrap=False):
     mounts = [argument for name in ("media", "data", "consume", "export") for argument in (
         "--volume", f"{files['paperless_' + name]}:/usr/src/paperless/{name}:Z",
     )]
-    settings = ["--tmpfs", "/tmp:rw,nosuid,size=256m", *mounts, "--env-file", str(config),
+    settings = ["--tmpfs", "/tmp:rw,nosuid,size=256m", *mounts, "--env-file", str(config), *COMPOSE_LABELS, *HEALTH_TIMING,
+                "--label", "com.docker.compose.service=paperless", "--health-cmd",
+                "curl --fail --silent --output /dev/null http://127.0.0.1:8000/accounts/login/",
                 "-e", "PAPERLESS_DBHOST=127.0.0.1", "-e", f"PAPERLESS_DBNAME={database}",
                 "-e", f"PAPERLESS_DBUSER={APP_ROLE}", "-e", "PAPERLESS_REDIS=redis://127.0.0.1:6379",
                 "-e", "PAPERLESS_TASK_WORKERS=1", "-e", "PAPERLESS_THREADS_PER_WORKER=1",
@@ -101,7 +112,9 @@ def paperless(network_owner, database, files, config, *, bootstrap=False):
     broker_mount = f"{files[BROKER_MEMBER]}:/data:Z"
     with (container(network_owner, BROKER, "valkey-server", "--bind", "127.0.0.1", "--save", "",
                     "--appendonly", "yes", "--aof-load-truncated", "no", "--dir", "/data",
-                    settings=("--user", f"{os.getuid()}:{os.getgid()}", "--volume", broker_mount)) as broker,
+                    settings=("--user", f"{os.getuid()}:{os.getgid()}", "--volume", broker_mount,
+                              *COMPOSE_LABELS, *HEALTH_TIMING, "--label", "com.docker.compose.service=broker",
+                              "--health-cmd", "valkey-cli ping")) as broker,
           container(network_owner, os.environ["PDKP_RECOVERY_PAPERLESS_IMAGE"], settings=settings) as instance):
         wait_for_paperless(instance)
         yield instance, broker
@@ -139,7 +152,93 @@ def check_document(cid, identifier, reader, outsider, original):
     return hashlib.sha256(archived).hexdigest()
 
 
-def test_native_paperless_restore_preserves_pdf_and_object_acl(tmp_path):
+@contextmanager
+def writer_fixture(network, role):
+    with container(network, BROKER, "-c", 'trap "exit 0" TERM; while :; do sleep 1; done',
+                   settings=("--entrypoint", "/bin/sh", *COMPOSE_LABELS, *HEALTH_TIMING,
+                             "--label", f"com.docker.compose.service={role}", "--health-cmd", "true")) as writer:
+        yield writer
+
+
+@contextmanager
+def airflow_state_fixture(tmp_path):
+    checkout = tmp_path / "manager"
+    manager_state = checkout / ".local"
+    compose, service = f"pdkp-backup-fixture-{uuid4().hex[:12]}", "worker-pdkp"
+    contracts = Path(__file__).resolve().parents[1] / "airflow/contracts/access"
+    requests, mounts, volumes, mount_options = [], [], {}, []
+
+    def write(path, data):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data))
+
+    with ExitStack() as cleanup:
+        for contract in AIRFLOW_STATE_VOLUMES.values():
+            access = yaml.safe_load((contracts / f"{contract}.yml").read_text())["access"]
+            name, target = f"{compose}_{contract}", access["mount_path"]
+            docker("volume", "create", "--label", f"pdkp.scope={compose}", name)
+            cleanup.callback(docker, "volume", "rm", name)
+            mount_options.extend(("--mount", f"type=volume,source={name},destination={target},volume-nocopy"))
+            volumes[contract] = {"name": name}
+            mounts.append({"type": "volume", "source": contract, "target": target, "read_only": False})
+            requests.append({"id": contract, "kind": "access", "project_id": "pdkp", "commit": RELEASE,
+                             "environment": "development", "request": {"access": access}})
+        worker = cleanup.enter_context(container(None, BROKER, "-c", "exec sleep 360", settings=(
+            "--read-only", "--entrypoint", "/bin/sh", "--label", f"com.docker.compose.project={compose}",
+            "--label", f"com.docker.compose.service={service}", *mount_options,
+        )))
+        live, = json.loads(docker("inspect", worker).stdout)
+        sources = {mount["Name"]: Path(mount["Source"]) for mount in live["Mounts"]}
+        files = {}
+        for member, contract in AIRFLOW_STATE_VOLUMES.items():
+            target = next(mount["target"] for mount in mounts if mount["source"] == contract)
+            docker("exec", worker, "/bin/sh", "-ec", 'printf "%s" "$1" > "$2/checkpoint"',
+                   "fixture", member, target)
+            files[member] = sources[volumes[contract]["name"]]
+        write(checkout / "policies/environments.json", {"environments": {"dev": {
+            "compose_project": compose, "manifest_environments": ["development"],
+        }}})
+        write(manager_state / "deployments/current.json", {"status": "PASS", "projects": [{
+            "id": "pdkp", "enabled": True, "environment": "development", "commit": RELEASE,
+            "resource_envelopes": requests,
+        }], "worker_images": {service: live["Image"]}})
+        write(manager_state / "generated/workloads.json", {"services": {service: {"volumes": mounts}}, "volumes": volumes})
+        yield {"manager_checkout": str(checkout), "environment": "dev"}, files
+
+
+def exercise_cycle(tmp_path, source, slots, files, key, containers, maintenance, monkeypatch):
+    services = {}
+    for role, identifier in containers.items():
+        service, = json.loads(docker("inspect", identifier).stdout)
+        services[role] = {"name": service["Name"].removeprefix("/"), "image_id": service["Image"],
+                          "project": "pdkp-recovery-fixture"}
+        wait_ready(role, services[role], identifier)
+    databases = {slot: f"PDKP_FIXTURE_CYCLE_{slot.upper()}" for slot in slots}
+    for slot, variable in databases.items():
+        monkeypatch.setenv(variable, db_at(source, slots[slot]))
+    manifest = {"release": RELEASE, "databases": databases,
+                "files": {name: str(path) for name, path in files.items()}, "services": services,
+                "maintenance": maintenance}
+    events = []
+
+    def platform(action, operation_id):
+        events.append((action, operation_id))
+        return {"project_id": "pdkp", "environment": "dev", "release": RELEASE,
+                "operation_id": operation_id, "window_id": "c" * 32}
+
+    journal, output = tmp_path / "coordinated.json", tmp_path / "coordinated"
+    result = run_cycle(manifest, journal, platform, output=output, key=key)
+    assert result["status"] == "CAPTURE_VERIFIED_AND_SERVICES_RESUMED"
+    archive, digest = completed_archive(journal, output)
+    assert archive.name == result["name"] and file_digest(archive) == digest
+    checks = 2 if all(os.access(files[name], os.R_OK | os.X_OK) for name in AIRFLOW_STATE_VOLUMES) else 3
+    assert [action for action, _ in events] == ["enter", *(["check"] * checks), "leave"]
+    assert len({operation_id for _, operation_id in events}) == 1
+    assert list(output.iterdir()) == [archive]
+    return archive, digest
+
+
+def test_native_paperless_restore_preserves_pdf_and_object_acl(tmp_path, monkeypatch):
     source = os.environ["PDKP_RECOVERY_SOURCE_DSN"]
     target = os.environ["PDKP_RECOVERY_TARGET_DSN"]
     cluster, = command(target, "SELECT system_identifier::text FROM pg_catalog.pg_control_system()")[0]
@@ -197,22 +296,25 @@ def test_native_paperless_restore_preserves_pdf_and_object_acl(tmp_path):
                                           "change": {"users": [], "groups": []}}})
         reader_token, outsider_token = token(instance, reader), token(instance, outsider)
         archive_digest = check_document(instance, identifier, reader_token, outsider_token, original)
-        # Stop cleanly before taking the coordinated point, so application
-        # writers release their SQL sessions and finish indexing on disk.
-        docker("stop", "--time", "25", instance)
-        docker("exec", broker, "valkey-cli", "RPUSH", "pdkp_fixture_unconsumed", "synthetic-pending-job")
-        docker("stop", "--time", "15", broker)
-
-    backup = capture(tmp_path / "encrypted", key, {slot: db_at(source, name) for slot, name in slots.items()},
-                     files, release=RELEASE, quiesced=True)
+        docker("exec", broker, "valkey-cli", "SET", "pdkp_fixture_checkpoint", "synthetic-checkpoint")
+        network = os.environ["PDKP_RECOVERY_SOURCE_CONTAINER"]
+        with (writer_fixture(network, "api") as api, writer_fixture(network, "mcp") as mcp,
+              airflow_state_fixture(tmp_path) as (maintenance, airflow_files)):
+            backup, digest = exercise_cycle(tmp_path, source, slots, files | airflow_files, key,
+                                            {"paperless": instance, "broker": broker, "api": api, "mcp": mcp},
+                                            maintenance, monkeypatch)
+            assert check_document(instance, identifier, reader_token, outsider_token, original) == archive_digest
     restored = tmp_path / "restore"
-    assert set(restore(backup, key, restored, target, target_cluster=cluster, release=RELEASE)) == set(slots.values())
+    with TemporaryDirectory(prefix="pdkp-paperless-independent-", dir="/dev/shm") as separate:
+        copy = copy_offsite(backup, Path(separate), expected_sha256=digest)
+        assert copy.stat().st_dev != backup.stat().st_dev and file_digest(copy) == digest
+        assert set(restore(copy, key, restored, target, target_cluster=cluster, release=RELEASE)) == set(slots.values())
+    for member in AIRFLOW_STATE_VOLUMES:
+        assert (restored / member / "checkpoint").read_text() == member
     assert command(target, sql.SQL("SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname={}").format(
         sql.Literal(db_name))) == [(APP_ROLE,)]
     with paperless(os.environ["PDKP_RECOVERY_TARGET_CONTAINER"], db_name,
                    {name: restored / name for name in MEMBERS},
                    restored / "configuration/paperless.compose.private.env") as (instance, broker):
         assert check_document(instance, identifier, reader_token, outsider_token, original) == archive_digest
-        assert docker("exec", broker, "valkey-cli", "LRANGE", "pdkp_fixture_unconsumed", "0", "-1").stdout.strip() == (
-            "synthetic-pending-job"
-        )
+        assert docker("exec", broker, "valkey-cli", "GET", "pdkp_fixture_checkpoint").stdout.strip() == "synthetic-checkpoint"

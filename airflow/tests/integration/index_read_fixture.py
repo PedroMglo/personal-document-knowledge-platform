@@ -22,6 +22,7 @@ from test_paperless_inventory_postgres import TAG_NAMES
 
 from knowledge.api import create_app
 from knowledge.config import Registry
+from knowledge.embeddings import model_key
 
 
 def check_read_paths(test, domains, control, text, quote):
@@ -43,7 +44,7 @@ def check_read_paths(test, domains, control, text, quote):
     }]}))
     identities.chmod(0o600)
     variables.update(KNOWLEDGE_IDENTITIES_FILE=str(identities), TEST_SOURCE_ACL="synthetic-document-reader",
-                     PAPERLESS_API_BASE="http://paperless.example.invalid")
+                     PAPERLESS_API_BASE="http://paperless.example.invalid", KNOWLEDGE_INDEX_ORCHESTRATOR="airflow")
     test.enterContext(patch.dict(os.environ, variables))
 
     class Reader:
@@ -110,6 +111,23 @@ def check_read_paths(test, domains, control, text, quote):
         test.assertEqual(client.post("/v1/domains/home/search", json={"query": "Boreal", "mode": "lexical"})
                          .raise_for_status().json()[0]["excerpt"], text)
         home_database = next(domain["database"] for domain in domains if domain["id"] == "home")
+        legacy_id = 41
+        test.fixture.details[legacy_id] = test.fixture.document(legacy_id, [1, 2])
+        test.fixture.archives[legacy_id] = True
+        legacy_doc = Reader("http://paperless.example.invalid", "synthetic-document-reader").get_document(
+            legacy_id, TAG_NAMES,
+        )
+        test.sql(home_database, """
+            INSERT INTO documents.sources(paperless_id,title,sensitivity,state,content_fingerprint,metadata_revision,
+                model_key,route_revision,paperless_version_id)
+            VALUES (%s,%s,'technical','active',%s,%s,%s,1,%s)
+        """, (legacy_id, legacy_doc.title, legacy_doc.fingerprint, legacy_doc.metadata_revision,
+              model_key(registry.domain("home").embedding), legacy_id))
+        test.sql(control, """
+            INSERT INTO document_routes(domain_id,paperless_id,state,fingerprint,metadata_revision)
+            VALUES ('home',%s,'active',%s,%s)
+        """, (legacy_id, legacy_doc.fingerprint, legacy_doc.metadata_revision))
+        test.assertEqual(client.get(f"/v1/domains/home/sources/{legacy_id}").status_code, 403)
         legacy_proposal = test.sql(home_database, """
             INSERT INTO ingestion.proposals(source_id,entity_kind,proposed_data,source_fingerprint)
             SELECT id,'asset_fact','{}',content_fingerprint FROM documents.sources WHERE paperless_id=1
@@ -135,6 +153,22 @@ def check_read_paths(test, domains, control, text, quote):
         }).raise_for_status().json()["state"], "confirmed")
         test.assertEqual(client.get(facts_path).raise_for_status().json()[0]["state"], "confirmed")
         test.assertEqual(len(asyncio.run(read_tool("get_domain_documentary_facts", {"domain": "personal"}))), 1)
+
+        # The disposable databases retain the old rows under different names.
+        # Production still needs those rows until the cutover evidence is complete.
+        for domain in domains:
+            test.sql(domain["database"], """
+                ALTER VIEW documents.readable_chunks RENAME TO pre_airflow_chunks;
+                ALTER VIEW search.readable_embeddings RENAME TO pre_airflow_embeddings;
+                ALTER TABLE ingestion.proposals RENAME TO pre_airflow_proposals;
+                ALTER TABLE ingestion.documentary_reviews RENAME TO pre_airflow_reviews;
+            """)
+        test.sql(home_database, "ALTER TABLE core.documented_entities RENAME TO pre_airflow_entities")
+        test.assertEqual(client.get(home_path).raise_for_status().json()[0]["human_decision"], "documentary_confirmed")
+        test.assertEqual(client.get(facts_path).raise_for_status().json()[0]["state"], "confirmed")
+        test.assertEqual(client.get("/v1/domains/home/sources/1").raise_for_status().json()["chunks"][0]["excerpt"], text)
+        test.assertEqual(client.post("/v1/domains/home/search", json={"query": "Boreal", "mode": "lexical"})
+                         .raise_for_status().json()[0]["excerpt"], text)
 
         test.sql(control, "UPDATE document_routes SET index_batch_id=%s WHERE domain_id='home'", (str(uuid4()),))
         test.assertEqual(client.get(home_path).raise_for_status().json(), [])

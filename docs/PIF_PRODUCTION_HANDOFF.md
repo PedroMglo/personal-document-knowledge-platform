@@ -15,7 +15,7 @@ Preparação offline em resposta à COORD-007. **Não autoriza execução** nem 
 binding utilizável. Não foram emitidos tokens, registadas conexões, feitas
 chamadas de rede, SQL, testes de inferência ou alterações de serviços.
 
-O [inventário técnico](../contracts/pif-production-onboarding-v1.inventory.json)
+O inventário técnico (`contracts/pif-production-onboarding-v1.inventory.json`, na revisão histórica)
 foi gerado a partir da configuração atual de produção e dos contratos de destino
 que passaram no QA. Contém colunas, tipos, partições e hashes; exclui documentos,
 owner IDs, credenciais e DSNs. Não é uma nova verificação live das tabelas.

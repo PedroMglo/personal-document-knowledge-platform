@@ -11,6 +11,7 @@ from typing import BinaryIO
 from urllib.error import URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener, proxy_bypass
+from zipfile import BadZipFile, ZipFile
 
 FOLDER = "application/vnd.google-apps.folder"
 SHORTCUT = "application/vnd.google-apps.shortcut"
@@ -52,6 +53,18 @@ class DrivePayload:
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
+
+
+def verify_workspace_export(stream: BinaryIO, mime_type: str):
+    if mime_type == PDF and stream.read(5) != b"%PDF-":
+        raise DriveInventoryError("Drive returned a non-PDF Workspace export")
+    if mime_type == XLSX:
+        try:
+            with ZipFile(stream) as book:
+                for member in ("[Content_Types].xml", "xl/workbook.xml"):
+                    book.getinfo(member)
+        except (BadZipFile, KeyError):
+            raise DriveInventoryError("Drive returned a non-XLSX Workspace export") from None
 
 
 class DriveAPI:
@@ -181,6 +194,9 @@ class DriveAPI:
                 raise DriveInventoryError("Drive payload checksum mismatch")
             if self._revision(root_id, file_id, version, folders) != revision:
                 raise DriveInventoryError("Drive document changed during transfer")
+            if export:
+                staged.seek(0)
+                verify_workspace_export(staged, mime_type)
             staged.seek(0)
             yield DrivePayload(staged, title, mime_type, FILE_EXTENSIONS[mime_type], data_hash, size, export_policy)
 

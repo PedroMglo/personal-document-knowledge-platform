@@ -18,5 +18,5 @@ credentials:
   secret_ref: pdkp_home_index_control
 request:
   project_id: pdkp
-  required_by: [pdkp.home.index_paperless]
-  justification: Ler a política e os ponteiros do catálogo e operar os marcadores e auditoria apenas para home, com políticas PostgreSQL por domínio.
+  required_by: [pdkp.home.reconcile_paperless, pdkp.home.index_paperless]
+  justification: Ler a política, registar a reconciliação validada e operar os marcadores e a auditoria do índice apenas para home, com políticas PostgreSQL por domínio.

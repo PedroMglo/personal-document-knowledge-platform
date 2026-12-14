@@ -24,6 +24,10 @@ class ObservationChanged(SourceUnavailable):
     """Keep earlier index evidence and await a fresh scoped observation."""
 
 
+class ScanSuperseded(ObservationChanged):
+    """A different complete scan is current for the same approved policy."""
+
+
 @dataclass(frozen=True)
 class ObservedDocument:
     domain_id: str

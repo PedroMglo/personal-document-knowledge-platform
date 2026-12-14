@@ -121,7 +121,7 @@ def initialize_current(path):
         )
     profiles = {}
     entries = [
-        ("main", "home", "home", "daily", "Consulta da casa na base de produção; indexação requer aprovação e PIF operacional"),
+        ("main", "home", "home", "daily", "Consulta da casa e dos documentos publicados pelo Airflow em produção"),
         ("personal", "personal", "personal", "daily", "Conhecimento de qualquer tema no domínio genérico de produção"),
         ("review", "owner", "home", "review", "Revisão e administração dos domínios de produção autorizados"),
     ] if production else [

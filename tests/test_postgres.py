@@ -115,27 +115,6 @@ def test_runtime_cannot_ddl_tamper_audit_or_cross_domain(registry):
             pass
 
 
-def test_production_pif_grant_plan_targets_exist_after_actual_migrations(registry):
-    import re
-    import subprocess
-    import sys
-
-    from scripts.lab_env import ROOT
-
-    plan = subprocess.run(
-        [sys.executable, str(ROOT / "scripts/provision_plan.py"), "--stage", "pif-grants"],
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout
-    targets = re.findall(r"GRANT [A-Z,]+ ON ([a-z_]+\.[a-z_]+) TO", plan)
-    assert targets and "public.pif_receipts" in targets
-    assert "core.assets" not in targets and "documents.sources" not in targets
-    with connection(registry.domain("home").dsn(True)) as conn:
-        for target in targets:
-            assert conn.execute("SELECT to_regclass(%s) AS target", (target,)).fetchone()["target"]
-
-
 def test_pgvector_dimension_and_portuguese_fts(registry):
     with connection(registry.domain("home").dsn()) as conn:
         key = "synthetic-" + uuid4().hex

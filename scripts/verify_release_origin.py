@@ -26,7 +26,9 @@ def main():
     assert re.fullmatch(r"[1-9][0-9]{0,19}", args.run) and TAG.fullmatch(args.tag)
     run = api("actions/runs/" + args.run)
     assert run["repository"]["full_name"] == REPOSITORY and run["head_repository"]["full_name"] == REPOSITORY
-    assert run["event"] in ["push", "workflow_dispatch"] and run["head_branch"] in ["develop", "main"]
+    assert run["event"] in ["push", "workflow_dispatch"] and run["head_branch"] in ["air-dev", "develop", "main"]
+    if "-rc." not in args.tag:
+        assert run["head_branch"] == "main", "Stable releases must use the production source branch"
     assert (
         run["status"] == "completed"
         and run["conclusion"] == "success"
@@ -38,7 +40,7 @@ def main():
     assert tag["verification"]["verified"] is True, "GitHub must verify the existing tag signature"
     assert tag["object"]["type"] == "commit" and tag["object"]["sha"] == run["head_sha"]
     if args.candidate:
-        candidate = verify(args.candidate)
+        candidate = verify(args.candidate, require_airflow=True)
         assert candidate["commit"] == run["head_sha"] and candidate["version"] == TAG.fullmatch(args.tag)[1]
         assert candidate["ci_run_id"] == int(args.run)
         pinned = re.findall(r"^Candidate-SHA256: ([a-f0-9]{64})$", tag["message"], re.M)

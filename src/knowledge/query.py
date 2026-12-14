@@ -3,6 +3,8 @@ from __future__ import annotations
 import os
 import time
 
+from psycopg import sql
+
 from .auth import Denied, Principal
 from .config import Domain, Registry
 from .db import connection
@@ -11,9 +13,13 @@ from .paperless import Paperless, SourceUnavailable, eligible
 
 
 class QueryService:
-    def __init__(self, registry: Registry, principal: Principal):
+    def __init__(self, registry: Registry, principal: Principal, *, airflow_index: bool = True):
+        if not airflow_index:
+            raise ValueError("The Knowledge API requires Airflow index publications")
         self.registry = registry
         self.principal = principal
+        self.chunks_view = sql.Identifier("documents", "airflow_chunks")
+        self.embeddings_view = sql.Identifier("search", "airflow_embeddings")
         self.verified = {}
         self.verified_batches = {}
         self.verified_versions = {}
@@ -83,7 +89,8 @@ class QueryService:
                 for r in conn.execute(
                     "SELECT paperless_id,fingerprint,metadata_revision,index_batch_id FROM document_routes "
                     "JOIN domains ON domains.id=document_routes.domain_id "
-                    "WHERE domain_id=%s AND state='active' AND enabled=true AND domains.route_revision=%s",
+                    "WHERE domain_id=%s AND state='active' AND enabled=true AND domains.route_revision=%s "
+                    "AND index_batch_id IS NOT NULL",
                     (domain.id, domain.route_revision),
                 )
             }
@@ -91,7 +98,7 @@ class QueryService:
             candidates = conn.execute(
                 "SELECT id,paperless_id,content_fingerprint,metadata_revision,"
                 "route_revision,model_key,index_batch_id FROM documents.sources WHERE state='active' "
-                "AND sensitivity=%s "
+                "AND sensitivity=%s AND index_batch_id IS NOT NULL "
                 + ("AND paperless_id=%s " if document_id else "")
                 + "ORDER BY paperless_id LIMIT 1001",
                 (domain.sensitivity, document_id) if document_id else (domain.sensitivity,),
@@ -149,10 +156,10 @@ class QueryService:
         )
         with connection(domain.dsn()) as conn:
             rows = conn.execute(
-                """
+                sql.SQL("""
                 WITH authorized AS MATERIALIZED (
                     SELECT c.id,c.source_id,c.content,c.page_no,c.chunk_no,c.search_text
-                    FROM documents.readable_chunks c JOIN documents.sources s ON s.id=c.source_id
+                    FROM {chunks} c JOIN documents.sources s ON s.id=c.source_id
                     WHERE s.state='active'
                         AND (s.id::text,s.content_fingerprint,s.metadata_revision,coalesce(s.index_batch_id::text,''))
                         IN (SELECT * FROM unnest(%s::text[],%s::text[],%s::text[],%s::text[]))
@@ -162,7 +169,7 @@ class QueryService:
                     FROM authorized WHERE search_text @@ websearch_to_tsquery('portuguese',%s)
                 ), semantic AS (
                     SELECT a.id,row_number() OVER(ORDER BY e.embedding <=> %s::vector,a.id) AS rank
-                    FROM authorized a JOIN search.readable_embeddings e
+                    FROM authorized a JOIN {embeddings} e
                         ON e.chunk_id=a.id AND e.source_id=a.source_id WHERE e.model_key=%s
                 ), scored AS (
                     SELECT a.*,CASE WHEN %s='lexical' THEN coalesce(1.0/(60+l.rank),0)
@@ -173,7 +180,7 @@ class QueryService:
                     s.paperless_id AS paperless_document_id,s.content_fingerprint,s.title,s.last_synced_at
                 FROM scored c JOIN documents.sources s ON s.id=c.source_id WHERE c.score>0
                 ORDER BY c.score DESC,c.id LIMIT %s OFFSET %s
-            """,
+                """).format(chunks=self.chunks_view, embeddings=self.embeddings_view),
                 (
                     *self.verified_index_arrays(permitted),
                     query,
@@ -211,8 +218,8 @@ class QueryService:
             if not source:
                 raise Denied("Source changed during verification; retry")
             source["chunks"] = conn.execute(
-                "SELECT chunk_no,content AS excerpt,page_no AS page "
-                "FROM documents.readable_chunks WHERE source_id=%s ORDER BY chunk_no LIMIT 100",
+                sql.SQL("SELECT chunk_no,content AS excerpt,page_no AS page "
+                        "FROM {} WHERE source_id=%s ORDER BY chunk_no LIMIT 100").format(self.chunks_view),
                 (permitted[0],),
             ).fetchall()
         source["untrusted_document_content"] = True
@@ -246,25 +253,8 @@ class QueryService:
                     AND (s.id::text,s.content_fingerprint,s.metadata_revision,coalesce(s.index_batch_id::text,''))
                         IN (SELECT * FROM unnest(%s::text[],%s::text[],%s::text[],%s::text[]))
                 ), records AS (
-                    SELECT to_jsonb(e) AS record,NULL::uuid AS index_batch_id,
-                           s.content_fingerprint,s.last_synced_at,
+                    SELECT d.documentary AS record,d.batch_id AS index_batch_id,s.content_fingerprint,s.last_synced_at,
                            r.decision AS human_decision,r.actor AS reviewed_by,r.created_at AS reviewed_at
-                    FROM authorized s JOIN core.documented_entities e ON e.source_id=s.id
-                    LEFT JOIN LATERAL (
-                        SELECT decision,actor,created_at FROM ingestion.documentary_reviews r
-                        WHERE r.source_id=e.source_id AND r.entity_id=e.entity_id AND r.record_type=e.record_type
-                        AND r.pif_project=e.pif_project AND r.pif_pipeline=e.pif_pipeline AND r.pif_target=e.pif_target
-                        AND r.source_revision=e.source_revision AND r.extraction_run_id=e.extraction_run_id
-                        ORDER BY created_at DESC,id DESC LIMIT 1
-                    ) r ON true
-                    JOIN documents.chunks c ON c.source_id=e.source_id AND c.page_no=e.physical_page
-                                           AND c.content_hash=e.source_hash
-                    WHERE s.index_batch_id IS NULL AND e.source_revision=s.content_fingerprint
-                    AND e.extraction_run_id=s.activation_run_id
-                    AND substring(c.content FROM e.evidence_start+1 FOR e.evidence_end-e.evidence_start)=e.evidence_quote
-                    UNION ALL
-                    SELECT d.documentary,d.batch_id,s.content_fingerprint,s.last_synced_at,
-                           r.decision,r.actor,r.created_at
                     FROM authorized s JOIN ingestion.index_documentary_records d ON d.batch_id=s.index_batch_id
                     LEFT JOIN LATERAL (
                         SELECT decision,actor,created_at FROM ingestion.index_documentary_reviews r
@@ -315,14 +305,4 @@ class QueryService:
             return hook(self, domain, "any", limit, offset)
         if not 1 <= limit <= 100 or not 0 <= offset <= 1000:
             raise ValueError("Invalid pagination")
-        permitted = self.authorized_sources(domain)
-        with connection(domain.dsn()) as conn:
-            return conn.execute(
-                "SELECT p.* FROM ingestion.proposals p JOIN documents.sources s ON s.id=p.source_id "
-                "WHERE (s.id::text,s.content_fingerprint,s.metadata_revision) "
-                "IN (SELECT * FROM unnest(%s::text[],%s::text[],%s::text[])) "
-                "AND s.state='active' AND s.index_batch_id IS NULL "
-                "AND p.source_fingerprint=s.content_fingerprint AND p.provenance_available=true "
-                "ORDER BY p.created_at,p.id LIMIT %s OFFSET %s",
-                (*self.verified_arrays(permitted), limit, offset),
-            ).fetchall()
+        return []

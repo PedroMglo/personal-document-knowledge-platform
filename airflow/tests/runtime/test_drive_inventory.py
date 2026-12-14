@@ -6,6 +6,7 @@ from io import BytesIO
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs
+from zipfile import ZipFile
 
 from dlt.extract.exceptions import ResourceExtractionError
 from sources.pdkp_drive import (
@@ -13,6 +14,7 @@ from sources.pdkp_drive import (
     FOLDER,
     PDF,
     SHORTCUT,
+    XLSX,
     DriveAPI,
     DriveInventoryError,
     drive_inventory,
@@ -185,3 +187,39 @@ class DriveInventoryTest(unittest.TestCase):
             with self.assertRaisesRegex(DriveInventoryError, "revision or download permission changed"):
                 with api.download(ROOT, "file-a", "12", **options):
                     self.fail("A file that changed during transfer cannot be published")
+
+    def test_workspace_exports_preserve_bytes_type_and_policy(self):
+        book = BytesIO()
+        with ZipFile(book, "w") as package:
+            package.writestr("[Content_Types].xml", "<Types/>")
+            package.writestr("xl/workbook.xml", "<workbook/>")
+        cases = (
+            ("application/vnd.google-apps.document", PDF, ".pdf", "google-docs-pdf-v1", b"%PDF-1.7 fixture"),
+            ("application/vnd.google-apps.spreadsheet", XLSX, ".xlsx", "google-sheets-xlsx-v1", book.getvalue()),
+        )
+        with patch.object(DriveAPI, "_request", return_value={"token_type": "Bearer", "access_token": "fixture",
+                                                             "scope": DRIVE_READONLY}):
+            api = DriveAPI("fixture-id", "fixture-secret", "fixture-refresh")
+        root = {"id": ROOT, "mimeType": FOLDER, "trashed": False}
+        with TemporaryDirectory() as working_dir:
+            for source, mime, extension, policy, content in cases:
+                with self.subTest(source=source):
+                    file = item("file-a", mime_type=source, name="synthetic", capabilities={"canDownload": True})
+                    api.get = Mock(side_effect=[file, root, file, root])
+                    api._opener = Mock()
+                    api._opener.open.return_value = BytesIO(content)
+                    options = {"folders": {ROOT}, "staging_dir": working_dir, "max_bytes": 2048}
+                    with api.download(ROOT, "file-a", "12", **options) as payload:
+                        self.assertEqual((payload.mime_type, payload.extension, payload.export_policy),
+                                         (mime, extension, policy))
+                        self.assertEqual((payload.stream.read(), payload.sha256),
+                                         (content, hashlib.sha256(content).hexdigest()))
+                    request = api._opener.open.call_args.args[0]
+                    self.assertTrue(request.full_url.split("?")[0].endswith("/files/file-a/export"))
+                    self.assertEqual(parse_qs(request.full_url.split("?")[1]), {"mimeType": [mime]})
+
+                    api.get = Mock(side_effect=[file, root, file, root])
+                    api._opener.open.return_value = BytesIO(b'{"error":"incorrect response body"}')
+                    with self.assertRaisesRegex(DriveInventoryError, "Workspace export"):
+                        with api.download(ROOT, "file-a", "12", **options):
+                            self.fail("A response with the wrong format cannot reach the archive publisher")

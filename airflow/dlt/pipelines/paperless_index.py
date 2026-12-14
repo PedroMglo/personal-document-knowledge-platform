@@ -4,18 +4,20 @@ import json
 import logging
 import sys
 from contextlib import closing
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import UUID, uuid4
 
 import psycopg2
 from pdkp_ai.extraction_contracts import extraction_contract
-from pdkp_ai.model_policy import CHAT_MODEL, EMBEDDING_DIMENSIONS, EMBEDDING_MODEL, MODELS
+from pdkp_ai.model_policy import CHAT_MODEL, EMBEDDING_DIMENSIONS, EMBEDDING_KEY, EMBEDDING_MODEL, MODELS
 from pdkp_ai.private_gateway import PrivateGPU
 from pdkp_knowledge.build_routes import LOAD_ID, SSL_OPTIONS
 from pdkp_knowledge.enrich_pages import PROMPTS, EnrichedSource, process_source
+from pdkp_knowledge.index_progress import IndexProgress
 from pdkp_knowledge.paperless_pages import PARSER_VERSION, ObservationChanged, ObservedDocument, PagePolicy
+from pdkp_knowledge.verified_scan import current_scan
 from psycopg2.extras import RealDictCursor
 from sources.pdkp_paperless_inventory import PaperlessReader, SourceScope, digest, source_scope
 
@@ -53,6 +55,7 @@ def read_route(cursor, scope: SourceScope, load_ids: list[str], paperless_id: in
     """, (scope.domain_id, paperless_id, load_ids, scope.policy_hash, scope.route_revision))
     rows = cursor.fetchall()
     if len(rows) != 1:
+        current_scan(cursor, scope, load_ids)
         raise ObservationChanged("The source is no longer ready in the validated inventory")
     row = rows[0]
     scan_load_id, source_load_id = row.pop("scan_load_id"), row.pop("source_load_id")
@@ -63,6 +66,19 @@ def read_route(cursor, scope: SourceScope, load_ids: list[str], paperless_id: in
 def current_route(conn, scope, load_ids, paperless_id):
     with conn, conn.cursor(cursor_factory=RealDictCursor) as cursor:
         return read_route(cursor, scope, load_ids, paperless_id)
+
+
+def verify_source_unchanged(conn, scope, original):
+    with conn, conn.cursor(cursor_factory=RealDictCursor) as cursor:
+        scan = current_scan(cursor, scope)
+        latest = read_route(cursor, scope, [scan["scan_load_id"]], original.observation.paperless_id)
+    observation = replace(latest.observation, scan_id=original.observation.scan_id)
+    if latest.source_load_id != original.source_load_id or observation != original.observation:
+        raise ObservationChanged("The source revision changed during index preparation")
+
+
+def report_progress(phase, completed, total, reused):
+    print(f"PDKP_INDEX_PROGRESS {phase} {completed} {total} {reused}", file=sys.stderr, flush=True)
 
 
 def recipe_sha256(scope: SourceScope, policy: PagePolicy) -> str:
@@ -91,7 +107,6 @@ def rows_for(result: EnrichedSource, route: IndexRoute, key: str, recipe: str, r
     observation = source.source
     if observation != route.observation or not result.windows:
         raise ValueError("The index candidate must contain chunks from the verified inventory revision")
-    model_key = f"ollama:{EMBEDDING_MODEL}@{MODELS[EMBEDDING_MODEL]}:{EMBEDDING_DIMENSIONS}"
     identity = {"delivery_key": key, "batch_id": str(result.execution_id), "domain_id": observation.domain_id,
                 "paperless_id": observation.paperless_id}
     yield {**identity, "kind": "delivery", "payload": {
@@ -102,7 +117,7 @@ def rows_for(result: EnrichedSource, route: IndexRoute, key: str, recipe: str, r
         "content_fingerprint": observation.content_fingerprint, "metadata_revision": observation.metadata_revision,
         "recipe_sha256": recipe, "pdf_variant": source.pdf_variant, "pdf_sha256": source.pdf_sha256,
         "reindex_nonce": str(reindex_nonce) if reindex_nonce else None,
-        "page_count": source.page_count, "model_key": model_key, "chunk_count": len(result.windows),
+        "page_count": source.page_count, "model_key": EMBEDDING_KEY, "chunk_count": len(result.windows),
         "record_count": len(result.records), "rejected": result.rejected,
         "embedding_model": EMBEDDING_MODEL, "embedding_revision": MODELS[EMBEDDING_MODEL],
         "extraction_model": CHAT_MODEL, "extraction_revision": MODELS[CHAT_MODEL],
@@ -178,9 +193,9 @@ def stage_document(
             result = process_source(
                 reader, scope, route.observation, source_uuid=source_id, execution_id=uuid4(), page_policy=page_rules,
                 scratch=Path(scratch), pdf_python=Path(pdf_python), gpu=PrivateGPU(Path(gpu_socket), relay_uid=gpu_relay_uid),
+                progress=IndexProgress(directory / "inference" / key), report=report_progress,
             )
-        if current_route(conn, scope, load_ids, paperless_id) != route:
-            raise ObservationChanged("The validated inventory changed during index preparation")
+        verify_source_unchanged(conn, scope, route)
         resource = dlt.resource(rows_for(result, route, key, recipe, nonce), name=TABLE, write_disposition="append",
                                 columns=ROW_COLUMNS)
         pipeline.run(resource).raise_on_failed_jobs()

@@ -1,14 +1,15 @@
 {
   "api_version": "pdkp/release-gates/v1",
   "stable_release_approved": false,
-  "status": "BLOCKED_LONG_WORKLOAD_AND_DRIVE_INTAKE",
-  "reason": "Full83page final-runtime run failed at1800s; approved3h support awaits PIF runtime handoff. Native Drive intake and final daily UI/source operation are also pending.",
+  "status": "AIRFLOW_PRODUCTION_EVIDENCE_PENDING",
+  "reason": "Stable acceptance requires observed production Airflow runs, parity and independently verified recovery. Synthetic CI builds may produce release candidates.",
   "incident": "docs/incidents/KNOWLEDGE-AI-BUDGET-009.md",
   "private_documents_or_credentials_included": false,
   "blockers": [
-    "full-real-document-with-approved-long-workload-runtime",
-    "native-pif-drive-intake-and-authorized-real-data",
-    "clean-portal-and-source-operation-promoted-after-evidence"
+    "managed-airflow-production-release-and-scheduled-runs",
+    "authorized-drive-paperless-parity-and-full-document-indexing",
+    "production-rest-mcp-isolation-and-revocation",
+    "independent-encrypted-copy-and-isolated-restore"
   ],
   "related_incidents": [
     "docs/incidents/KNOWLEDGE-AI-BUDGET-009.md",

@@ -1,9 +1,0 @@
-# Supplement to the Knowledge venv for the frozen official PIF 0.5.0 QA CLI.
-# Production PIF manages its own environment; never install its engine in the API.
-# Version required by the immutable core wheel metadata, not a mutable checkout.
-pglast==8.7
-packaging==26.3
-pypdf==6.21.4
-build==1.6.1
-setuptools==84.2.1
-wheel==0.48.0

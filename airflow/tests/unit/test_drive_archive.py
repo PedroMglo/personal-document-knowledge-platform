@@ -28,6 +28,7 @@ class DriveArchiveDagTest(unittest.TestCase):
         self.postgres = patch.object(intake_dag, "postgres", return_value=({}, {}))
         self.settings.start()
         self.postgres.start()
+        self.lineage = self.enterContext(patch.object(intake_dag, "emit_dataset_lineage"))
         self.addCleanup(self.settings.stop)
         self.addCleanup(self.postgres.stop)
 
@@ -75,16 +76,19 @@ class DriveArchiveDagTest(unittest.TestCase):
         with patch.object(intake_dag, "execute", return_value=(0, {"load_ids": ["1"], "inventory_loaded": True})):
             self.inventory.python_callable(outlet_events={intake_dag.INVENTORY_OUTPUT: outlet})
         outlet.add.assert_called_once_with(intake_dag.RAW_INVENTORY, extra={"load_packages": 1})
+        self.lineage.assert_called_with(inputs=[intake_dag.DRIVE_LINEAGE])
 
     def test_pending_and_failed_publication_do_not_emit_assets(self):
         outlet = Mock()
         events = {intake_dag.ARCHIVE_OUTPUT: outlet}
         with patch.object(intake_dag, "execute", return_value=(0, {"submitted": 1, "pending": 1})):
             self.publish.python_callable(outlet_events=events)
+        self.lineage.assert_called_once_with(inputs=[intake_dag.DRIVE_LINEAGE], outputs=None)
         with patch.object(intake_dag, "execute", return_value=(1, {"archived": 1, "unconfirmed": 1})):
             with self.assertRaisesRegex(RuntimeError, "requires reconciliation"):
                 self.publish.python_callable(outlet_events=events)
         outlet.add.assert_not_called()
+        self.assertEqual(self.lineage.call_count, 1)
 
     def test_confirmed_receipts_and_archive_emit_distinct_assets(self):
         outlet = Mock()
@@ -98,3 +102,6 @@ class DriveArchiveDagTest(unittest.TestCase):
         self.assertEqual(outlet.add.call_count, 2)
         outlet.add.assert_any_call(intake_dag.PAPERLESS, extra={"archived": 1})
         outlet.add.assert_any_call(intake_dag.PUBLICATIONS, extra={"receipts": 3})
+        self.lineage.assert_called_with(inputs=[intake_dag.DRIVE_LINEAGE], outputs=[intake_dag.PAPERLESS_LINEAGE])
+        self.assertEqual(intake_dag.DRIVE_LINEAGE.name, "approved-root")
+        self.assertEqual(intake_dag.PAPERLESS_LINEAGE.name, "api/documents")

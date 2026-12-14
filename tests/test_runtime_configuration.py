@@ -1,12 +1,12 @@
 import json
 import os
+from pathlib import Path
 
 import pytest
 
-from knowledge.config import Domain, Registry
-from knowledge.documentary_review import DocumentaryReview
-from knowledge.indexing import index_document
-from knowledge.pif_sync import Binding, Bindings
+from knowledge.api import create_app
+from knowledge.config import Registry
+from knowledge.documentary_review import IndexedDocumentaryReview
 from knowledge.runtime_secrets import load_runtime_secrets
 
 
@@ -30,53 +30,31 @@ def test_private_runtime_secret_and_loader_controls(tmp_path, monkeypatch):
 def test_documentary_review_requires_compatible_explicit_link():
     base = {
         "record_type": "home.material.v1",
-        "pif_project": "test",
-        "pif_pipeline": "test",
-        "pif_target": "materials",
-        "extraction_run_id": "synthetic-run",
+        "index_batch_id": "00000000-0000-0000-0000-000000000002",
         "decision": "documentary_confirmed",
     }
-    assert DocumentaryReview(**base)
+    assert IndexedDocumentaryReview(**base)
     with pytest.raises(ValueError):
-        DocumentaryReview(**base, asset_id="00000000-0000-0000-0000-000000000001")
+        IndexedDocumentaryReview(**base, asset_id="00000000-0000-0000-0000-000000000001")
     with pytest.raises(ValueError):
-        DocumentaryReview(
+        IndexedDocumentaryReview(
             **{**base, "decision": "rejected"}, finish_id="00000000-0000-0000-0000-000000000001"
         )
 
 
-def test_pif_binding_requires_private_transport_and_reviewed_project():
-    base = {
-        "endpoint": "http://127.0.0.1:8765",
-        "token_env": "PIF_DOMAIN_TOKEN",
-        "paperless_token_env": "PAPERLESS_DOMAIN_TOKEN",
-        "project": "synthetic",
-        "pipeline_template": {
-            "api_version": "pif/pipeline/v2",
-            "project_id": "synthetic",
-            "processors": [{"with": {}}],
-        },
-        "processor_release": "knowledge.synthetic@1.0.0",
-        "model_revision": "a" * 64,
-    }
-    assert Binding(**base)
-    with pytest.raises(ValueError):
-        Binding(**{**base, "endpoint": "http://192.0.2.1:8765"})
-    with pytest.raises(ValueError):
-        Binding(**{**base, "project": "another"})
-    with pytest.raises(ValueError):
-        Bindings(version=2, domains={})
-
-
-@pytest.mark.parametrize("profile", ["paperless-archive-pages-ai-v1", "paperless-original-pages-ai-v1"])
-def test_archive_ai_profile_never_silently_uses_legacy_local_indexer(profile):
+def test_documentary_review_schema_requires_airflow_generation_by_default(monkeypatch):
     registry = Registry.load("config/domains.example.yaml")
-    domain = Domain.model_validate(
-        {**registry.domains[0].model_dump(), "processing_profile": profile}
-    )
-    assert Registry.model_validate({**registry.model_dump(), "domains": [domain]})
-    with pytest.raises(ValueError, match="fallback is forbidden"):
-        index_document(domain, None)
+    monkeypatch.delenv("KNOWLEDGE_INDEX_ORCHESTRATOR", raising=False)
+    live = create_app(registry).openapi()
+    published = json.loads(Path("contracts/knowledge-api-v1.openapi.json").read_text())
+    assert published["paths"] == live["paths"]
+    native = live["components"]["schemas"]["IndexedDocumentaryReview"]
+    assert published["components"]["schemas"]["IndexedDocumentaryReview"] == native
+    assert "index_batch_id" in native["required"]
+    assert {"pif_project", "pif_pipeline", "pif_target", "extraction_run_id"}.isdisjoint(native["properties"])
+    monkeypatch.setenv("KNOWLEDGE_INDEX_ORCHESTRATOR", "legacy")
+    with pytest.raises(ValueError, match="Unknown Knowledge index orchestrator"):
+        create_app(registry)
 
 
 def test_rag_evidence_window_preserves_original_technical_text():
@@ -107,27 +85,6 @@ def test_fixture_bootstrap_refuses_archives_with_non_fixture_documents():
     require_synthetic_archive([{"title": "Acceptance synthetic home"}])
     with pytest.raises(RuntimeError, match="contains other documents"):
         require_synthetic_archive([{"title": "Non-fixture synthetic title"}])
-
-
-def test_legacy_restore_cannot_start_another_postgresql():
-    from scripts.lab_full_restore import run
-
-    with pytest.raises(RuntimeError, match="Legacy second-server restore retired"):
-        run()
-
-
-def test_returning_to_previous_domain_snapshot_gets_a_fresh_dispatch():
-    from knowledge.pif_sync import dispatch_key
-
-    key_a, _ = dispatch_key("a" * 64, None)
-    first = {"snapshot_fingerprint": "a" * 64, "idempotency_key": key_a}
-    assert dispatch_key("a" * 64, first) == (key_a, first)
-    key_b, _ = dispatch_key("b" * 64, first)
-    second = {"snapshot_fingerprint": "b" * 64, "idempotency_key": key_b}
-    key_a_again, cached = dispatch_key("a" * 64, second)
-    assert key_a_again != key_a and cached is None
-    # A crash before persisting the new dispatch must recreate the same key.
-    assert dispatch_key("a" * 64, second)[0] == key_a_again
 
 
 def test_all_ollama_checks_require_numeric_loopback_without_credentials(monkeypatch):

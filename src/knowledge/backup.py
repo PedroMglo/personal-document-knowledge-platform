@@ -47,26 +47,36 @@ def encrypt(source: Path, target: Path, key: bytes):
         dst.write(enc.tag)
 
 
-def decrypt(source: Path, target: Path, key: bytes):
-    if source.stat().st_size < 33:
-        raise ValueError("Truncated archive")
-    with source.open("rb") as src, target.open("xb") as dst:
-        os.chmod(target, 0o600)
-        if src.read(5) != MAGIC:
+def decrypt(source: Path, target: Path, key: bytes, *, expected_sha256: str | None = None):
+    with source.open("rb") as src:
+        header = src.read(len(MAGIC) + 12)
+        remaining = os.fstat(src.fileno()).st_size - len(header) - 16
+        if len(header) != len(MAGIC) + 12 or remaining < 0:
+            raise ValueError("Truncated archive")
+        if not header.startswith(MAGIC):
             raise ValueError("Invalid backup header")
-        iv = src.read(12)
-        src.seek(-16, 2)
+        src.seek(len(header) + remaining)
         tag = src.read(16)
-        remaining = source.stat().st_size - 33
-        dec = Cipher(algorithms.AES(key), modes.GCM(iv, tag)).decryptor()
-        src.seek(17)
-        while remaining:
-            block = src.read(min(1024 * 1024, remaining))
-            if not block:
-                raise ValueError("Truncated archive")
-            dst.write(dec.update(block))
-            remaining -= len(block)
-        dst.write(dec.finalize())  # Authenticates before any extraction/restore.
+        if len(tag) != 16 or src.read(1):
+            raise ValueError("Archive size changed while opening")
+        dec = Cipher(algorithms.AES(key), modes.GCM(header[len(MAGIC):], tag)).decryptor()
+        digest = hashlib.sha256(header) if expected_sha256 is not None else None
+        src.seek(len(header))
+        with target.open("xb") as dst:
+            os.chmod(target, 0o600)
+            while remaining:
+                block = src.read(min(1024 * 1024, remaining))
+                if not block:
+                    raise ValueError("Truncated archive")
+                if digest is not None:
+                    digest.update(block)
+                dst.write(dec.update(block))
+                remaining -= len(block)
+            dst.write(dec.finalize())  # Authenticates before any extraction/restore.
+            if digest is not None:
+                digest.update(tag)
+                if digest.hexdigest() != expected_sha256:
+                    raise ValueError("Encrypted archive does not match the reviewed SHA-256")
 
 
 def pg_environment(dsn, *, isolated=False):
@@ -173,13 +183,14 @@ def publish_file(source: Path, target: Path):
         os.close(directory)
 
 
-def unpack(archive: Path, key_path: Path, destination: Path):
+def unpack(archive: Path, key_path: Path, destination: Path, *, expected_sha256: str | None = None,
+           verify_contents=None):
     if destination.exists():
         raise ValueError("Restore destination must not exist")
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
         tar_path = Path(temp) / "snapshot.tar"
-        decrypt(archive, tar_path, key_bytes(key_path))
+        decrypt(archive, tar_path, key_bytes(key_path), expected_sha256=expected_sha256)
         stage = Path(temp) / "verified"
         stage.mkdir(mode=0o700)
         with tarfile.open(tar_path) as tar:
@@ -202,11 +213,13 @@ def unpack(archive: Path, key_path: Path, destination: Path):
         }
         if manifest["version"] != 1 or actual != manifest["files"]:
             raise ValueError("Backup integrity mismatch")
+        if verify_contents is not None:
+            verify_contents(stage)
         shutil.move(stage, destination)
     return destination
 
 
-def copy_offsite(archive: Path, destination: Path):
+def copy_offsite(archive: Path, destination: Path, *, expected_sha256=None):
     """Require a different filesystem, then verify an atomic encrypted copy."""
     destination.mkdir(parents=True, exist_ok=True, mode=0o700)
     if destination.stat().st_dev == archive.stat().st_dev:
@@ -218,7 +231,7 @@ def copy_offsite(archive: Path, destination: Path):
         temporary = Path(directory) / archive.name
         shutil.copyfile(archive, temporary)
         temporary.chmod(0o600)
-        if file_digest(archive) != file_digest(temporary):
+        if (expected_sha256 or file_digest(archive)) != file_digest(temporary):
             raise ValueError("Offsite copy failed checksum verification")
         publish_file(temporary, target)
     return target

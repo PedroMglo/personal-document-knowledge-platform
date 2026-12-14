@@ -15,7 +15,7 @@ from uuid import uuid4
 
 import httpx
 
-from scripts.e2e_pif_prepare import save
+from knowledge.airflow_backup_cycle import write_journal
 from scripts.lab_env import ROOT
 
 DIRECTORY = ROOT / "local/e2e_real/office-v4"
@@ -109,7 +109,7 @@ def main():
         if state_path.exists()
         else {"suffix": uuid4().hex[:8], "documents": {}}
     )
-    save(state_path, state)
+    write_journal(state_path, state)
     tokens = json.loads(
         (ROOT / "local/e2e_real/restore_drill_v4/verified/configuration/paperless.lab.json").read_text()
     )
@@ -136,7 +136,7 @@ def main():
                 if entries and entries[0]["status"] in {"success", "failure"}:
                     return entries[0]
                 time.sleep(1)
-            save(DIRECTORY / "timed-out-task.private.json", {"task_id": identifier, "last_response": data})
+            write_journal(DIRECTORY / "timed-out-task.private.json", {"task_id": identifier, "last_response": data})
             raise RuntimeError("Local conversion task timed out")
 
         for kind, mime in MIMES.items():
@@ -155,12 +155,12 @@ def main():
                     files={"document": (path.name, body, mime)},
                 ).json()
                 state.setdefault("task_attempts", {}).setdefault(kind, []).append(identifier)
-                save(state_path, state)
+                write_journal(state_path, state)
                 outcome = task(identifier)
-                save(DIRECTORY / (kind + ".task.private.json"), outcome)
+                write_journal(DIRECTORY / (kind + ".task.private.json"), outcome)
                 if outcome["status"] != "success":
                     results[kind] = {"status": "FAIL", "stage": "local_conversion"}
-                    save(DIRECTORY / "result.private.json", results)
+                    write_journal(DIRECTORY / "result.private.json", results)
                     continue
                 rows = request("GET", "/api/documents/", params={"title__iexact": title}).json()["results"]
             assert len(rows) == 1
@@ -185,7 +185,7 @@ def main():
             )
             assert denied.status_code in {403, 404}
             state["documents"][kind] = row["id"]
-            save(state_path, state)
+            write_journal(state_path, state)
             results[kind] = {
                 "status": "PASS",
                 "original_sha256": True,
@@ -195,7 +195,7 @@ def main():
                 "owner_present": True,
                 "ungranted_reader_denied": True,
             }
-            save(DIRECTORY / "result.private.json", results)
+            write_journal(DIRECTORY / "result.private.json", results)
             print(json.dumps({"format": kind, "status": "PASS", "pages": pages}), flush=True)
         if results.get("docx", {}).get("status") == "PASS":
             before = request("GET", "/api/documents/", params={"page_size": 1}).json()["count"]
@@ -207,14 +207,14 @@ def main():
                 files={"document": (path.name, path.read_bytes(), MIMES["docx"])},
             ).json()
             outcome = task(identifier)
-            save(DIRECTORY / "duplicate.task.private.json", outcome)
+            write_journal(DIRECTORY / "duplicate.task.private.json", outcome)
             after = request("GET", "/api/documents/", params={"page_size": 1}).json()["count"]
             assert outcome["status"] == "failure" and before == after
             results["exact_duplicate"] = {"rejected": True, "document_count_unchanged": True}
     results["status"] = "PASS" if all(results[k]["status"] == "PASS" for k in MIMES) else "FAIL"
     results["inference_executed"] = False
     results["production_archive_modified"] = False
-    save(DIRECTORY / "result.private.json", results)
+    write_journal(DIRECTORY / "result.private.json", results)
     print(
         json.dumps({"status": results["status"], "formats": len(MIMES), "inference_executed": False}),
         flush=True,
@@ -229,7 +229,8 @@ if __name__ == "__main__":
     except Exception as exc:
         import traceback
 
-        save(
+        DIRECTORY.mkdir(mode=0o700, parents=True, exist_ok=True)
+        write_journal(
             DIRECTORY / "error.private.json",
             {"type": type(exc).__name__, "traceback": traceback.format_exc()},
         )

@@ -1,3 +1,4 @@
+import sys
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -25,6 +26,18 @@ class PaperlessReconcileDagTest(unittest.TestCase):
         self.state = Path(self.working_dir.name)
         self.home = reconcile.make_domain_dag("home")
         self.personal = reconcile.make_domain_dag("personal")
+
+    def test_only_confirmed_scan_supersession_skips_work(self):
+        with patch.object(reconcile.subprocess, "run", return_value=SimpleNamespace(
+            stdout='{"scan_superseded": true}', returncode=0,
+        )):
+            with self.assertRaisesRegex(AirflowSkipException, "newer Paperless scan"):
+                reconcile.run_module(Path(sys.executable), reconcile.INDEX_MODULE, {})
+        with patch.object(reconcile.subprocess, "run", return_value=SimpleNamespace(
+            stdout='{"scan_superseded": true}', returncode=1,
+        )):
+            with self.assertRaisesRegex(RuntimeError, "exit 1"):
+                reconcile.run_module(Path(sys.executable), reconcile.INDEX_MODULE, {})
 
     def test_domain_dags_have_distinct_pools_and_fixed_dependencies(self):
         self.assertNotEqual(self.home.dag_id, self.personal.dag_id)
@@ -78,14 +91,20 @@ class PaperlessReconcileDagTest(unittest.TestCase):
                                                                policy)),
               patch.object(reconcile, "private_json", return_value={"paperless": reader}) as private,
               patch.object(reconcile, "postgres", return_value={"database": "pdkp_airflow_conformance_home"}) as pg,
+              patch.object(reconcile, "emit_dataset_lineage") as lineage,
               patch.object(reconcile, "run_module", return_value={"load_ids": ["test"], "tables": ["paperless_scans"]})
               as run):
             self.assertEqual(task.python_callable(outlet_events={task.outlets[0]: sink}), ["test"])
         private.assert_called_once_with(self.state, "reader.json")
-        pg.assert_called_once_with("home", "inventory", "pdkp_airflow_conformance_home")
+        self.assertEqual([call.args for call in pg.call_args_list], [
+            ("home", "inventory", "pdkp_airflow_conformance_home"), ("home", "index_control", reconcile.CONTROL_DB),
+        ])
         self.assertEqual(run.call_args.args[2]["policy"], policy)
+        self.assertEqual(run.call_args.args[2]["control_database_name"], reconcile.CONTROL_DB)
         self.assertEqual(sink.add.call_count, 1)
         self.assertTrue(sink.add.call_args.args[0].uri.endswith("/pdkp_raw/paperless_scans"))
+        lineage.assert_called_once_with(inputs=[reconcile.PAPERLESS_LINEAGE])
+        self.assertEqual(reconcile.PAPERLESS_LINEAGE.name, "api/documents")
 
     def test_quality_failure_cannot_emit_a_domain_route_asset(self):
         task = self.personal.get_task("validate_routes")
@@ -102,11 +121,20 @@ class PaperlessReconcileDagTest(unittest.TestCase):
                 task.python_callable(["1234.5"], outlet_events={task.outlets[0]: sink})
             sink.add.assert_not_called()
             invoke.return_value = {"validated": True, "tests_passed": 6}
-            task.python_callable(["1234.5"], outlet_events={task.outlets[0]: sink})
-        pg.assert_called_with("personal", "dbt", "pdkp_airflow_conformance_personal")
-        self.assertEqual(invoke.call_args.args[2]["attempt"], 2)
-        self.assertEqual(invoke.call_args.args[2]["load_ids"], ["1234.5"])
+            with self.assertRaisesRegex(RuntimeError, "receipt in the domain catalogue"):
+                task.python_callable(["1234.5"], outlet_events={alias: sink for alias in task.outlets})
+            sink.add.assert_not_called()
+            invoke.side_effect = [{"validated": True, "tests_passed": 6}, {"recorded": True}]
+            catalogue_sink = Mock()
+            task.python_callable(["1234.5"], outlet_events={task.outlets[0]: sink, task.outlets[1]: catalogue_sink})
+        self.assertEqual(pg.call_args_list[-2].args, ("personal", "dbt", "pdkp_airflow_conformance_personal"))
+        pg.assert_called_with("personal", "index_control", reconcile.CONTROL_DB)
+        quality, receipt = invoke.call_args_list[-2:]
+        self.assertEqual(quality.args[2]["attempt"], 2)
+        self.assertEqual(receipt.args[1], "pdkp_knowledge.scan_receipt")
+        self.assertEqual(receipt.args[2]["load_ids"], ["1234.5"])
         sink.add.assert_called_once()
+        catalogue_sink.add.assert_called_once()
         self.assertEqual(sink.add.call_args.kwargs["extra"]["load_ids"], ["1234.5"])
         self.assertTrue(sink.add.call_args.args[0].uri.endswith("personal/pdkp_models/paperless_current_routes"))
 
@@ -120,10 +148,27 @@ class PaperlessReconcileDagTest(unittest.TestCase):
             self.assertEqual(dag.get_task("prepare_index").downstream_task_ids, set(tasks[1:]))
             self.assertEqual(dag.get_task("deliver.stage").downstream_task_ids, {"deliver.quality"})
             self.assertEqual(dag.get_task("deliver.quality").downstream_task_ids, {"deliver.publish"})
+            self.assertGreater(dag.get_task("deliver.stage").execution_timeout, timedelta(hours=3))
+            self.assertGreater(dag.dagrun_timeout, dag.get_task("deliver.stage").execution_timeout)
+            self.assertEqual(dag.get_task("deliver.quality").execution_timeout, timedelta(minutes=10))
             for task in dag.tasks:
                 self.assertEqual(task.pool, f"pdkp_{domain}_index")
                 self.assertIs(task._pre_execute_hook, reconcile.assert_resources_ready)
             self.assertFalse(dag.get_task("deliver.publish").do_xcom_push)
+
+    def test_stage_logs_only_structured_progress_from_the_private_worker(self):
+        scripts = self.state / "scripts"
+        scripts.mkdir()
+        (scripts / "fixture_progress.py").write_text(
+            'import sys\nprint("private fixture stderr", file=sys.stderr)\n'
+            'print("PDKP_INDEX_PROGRESS extract 8 144 6", file=sys.stderr)\n'
+            'print(\'{"verified":true}\')\n'
+        )
+        with patch.object(reconcile, "ROOT", self.state), self.assertLogs(reconcile.LOG, level="INFO") as captured:
+            result = reconcile.run_module(Path(sys.executable), "fixture_progress", {}, stage_timeout=10)
+        self.assertEqual(result, {"verified": True})
+        self.assertEqual(len(captured.output), 1)
+        self.assertIn("extract: 8/144 windows, 6 recovered", captured.output[0])
 
     def test_only_latest_verified_event_of_the_same_domain_is_used(self):
         uri = "postgres://example/home/models/routes"

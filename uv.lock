@@ -1175,9 +1175,6 @@ dev = [
 embeddings = [
     { name = "model2vec" },
 ]
-pif = [
-    { name = "pif-sdk" },
-]
 validation-office = [
     { name = "odfpy" },
     { name = "openpyxl" },
@@ -1198,7 +1195,6 @@ requires-dist = [
     { name = "model2vec", marker = "extra == 'embeddings'", specifier = ">=0.6,<1" },
     { name = "odfpy", marker = "extra == 'validation-office'", specifier = "==1.4.1" },
     { name = "openpyxl", marker = "extra == 'validation-office'", specifier = "==3.1.5" },
-    { name = "pif-sdk", marker = "extra == 'pif'", path = "vendor/pif-sdk/pif_sdk-0.3.4-py3-none-any.whl" },
     { name = "pillow", marker = "extra == 'dev'", specifier = ">=11,<13" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2,<4" },
     { name = "pydantic", specifier = ">=2.11,<3" },
@@ -1211,21 +1207,7 @@ requires-dist = [
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.14,<1" },
     { name = "uvicorn", specifier = ">=0.35,<1" },
 ]
-provides-extras = ["pif", "validation-pdf", "embeddings", "dev", "validation-office"]
-
-[[package]]
-name = "pif-sdk"
-version = "0.3.4"
-source = { path = "vendor/pif-sdk/pif_sdk-0.3.4-py3-none-any.whl" }
-dependencies = [
-    { name = "httpx" },
-]
-wheels = [
-    { filename = "pif_sdk-0.3.4-py3-none-any.whl", hash = "sha256:56ce4af7894726dc3c7279b6488a857b84946944a2452e15826bdba8c6ee5f1f" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "httpx", specifier = "==0.28.1" }]
+provides-extras = ["validation-pdf", "embeddings", "dev", "validation-office"]
 
 [[package]]
 name = "pillow"

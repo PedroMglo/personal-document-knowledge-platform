@@ -29,7 +29,7 @@ function details(data) {
   const labels={manufacturer:"Fabricante",model:"Modelo",brand:"Marca",product_reference:"Referência",reference:"Referência",value:"Valor",unit:"Unidade",area:"Área",area_m2:"Área (m²)",material_type:"Material",location:"Local",room:"Divisão",room_label:"Divisão",category:"Categoria",documentary_status:"Estado documental",description:"Descrição",recommendation:"Recomendação",frequency:"Periodicidade",energy_class:"Classe energética",system:"Sistema",equipment:"Equipamento",subject_label:"Assunto",predicate:"Propriedade",name:"Nome",care_instructions:"Conservação",warranty_until:"Garantia até",performed_on:"Data",label:"Descrição"};
   const list=node("dl","");
   for(const [key,value] of Object.entries(data || {})) {
-    if(value==null || value==="" || /(^id$|_id$|_key$|^pif_|hash|fingerprint|^source_|^evidence_|^extraction_|^provenance|^confidence|^physical_confirmation|^untrusted_|^verification|^label$)/.test(key)) continue;
+    if(value==null || value==="" || /(^id$|_id$|_key$|hash|fingerprint|^source_|^evidence_|^extraction_|^provenance|^confidence|^physical_confirmation|^untrusted_|^verification|^label$)/.test(key)) continue;
     const label=Object.hasOwn(labels,key)?labels[key]:key.replaceAll("_"," ");
     const term=node("dt",label), definition=node("dd","");
     if(typeof value==="object") definition.append(details(Array.isArray(value)?Object.fromEntries(value.map((v,i)=>[String(i+1),v])):value));
@@ -59,14 +59,12 @@ function showAnswer(data) {
 }
 function showStatus(data) {
   $("results").replaceChildren(node("h2","Estado do conhecimento"));
-  for(const [key,label] of [["routes","Documentos"],["pif_runs","Processamento"],["jobs","Tarefas"]]) {
-    const card=node("article","");card.append(node("h3",label));
-    for(const row of data[key] || [])card.append(node("p",`${domainName(row.domain_id)} · ${states[row.state] || "A verificar"}: ${row.count}`));
-    if(!data[key]?.length)card.append(node("p","Sem operações registadas."));
-    $("results").append(card);
-  }
+  const card=node("article","");card.append(node("h3","Documentos"));
+  for(const row of data.routes || [])card.append(node("p",`${domainName(row.domain_id)} · ${states[row.state] || "A verificar"}: ${row.count}`));
+  if(!data.routes?.length)card.append(node("p","Sem operações registadas."));
+  $("results").append(card);
   for(const check of data.last_checks || [])$("results").append(node("p",`${domainName(check.domain_id)} · última verificação: ${check.last_verified_at?new Date(check.last_verified_at).toLocaleString("pt-PT"):"por realizar"}`));
-  if(data.failures?.length)$("results").append(node("p","Existem documentos que requerem atenção. Os resultados incompletos continuam por verificar."));
+  $("results").append(node("p","Consulta as execuções e falhas de processamento no Airflow."));
 }
 function field(form, label, type="text", required=false) {
   const wrapper=node("label",label), input=document.createElement("input");
@@ -121,9 +119,8 @@ function show(data) {
         const button=node("button",label);
         button.disabled=decision==="documentary_confirmed" && ["unknown","conflict"].includes(row.documentary_status);
         button.onclick=async()=>{try {
-          const fields=row.index_batch_id?["record_type","index_batch_id"]:["record_type","pif_project","pif_pipeline","pif_target","extraction_run_id"];
-          const body=Object.fromEntries(fields.map(k=>[k,row[k]]));
-          await api(`/v1/domains/${$("domain").value}/documented-entities/${row.entity_id}/review`,{method:"POST",body:JSON.stringify({...body,decision})});
+          const body={record_type:row.record_type,index_batch_id:row.index_batch_id,decision};
+          await api(`/v1/domains/${$("domain").value}/documented-entities/${row.entity_id}/review`,{method:"POST",body:JSON.stringify(body)});
           message(states[decision]);show(await api(`/v1/domains/${$("domain").value}/documented-entities?limit=100`));
         } catch(e){message(e.message);}};
         card.append(button);

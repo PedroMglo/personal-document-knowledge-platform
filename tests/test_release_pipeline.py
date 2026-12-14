@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from scripts import ci_candidate, promote_application
+from scripts import ci_candidate
 
 
 def candidate(tmp_path):
@@ -62,30 +62,74 @@ def test_altered_candidate_or_untrusted_origin_cannot_be_promoted(tmp_path, chan
         ci_candidate.verify(tmp_path)
 
 
-def test_missing_local_acceptance_blocks_production_before_any_docker_operation(tmp_path, monkeypatch):
-    candidate(tmp_path)
-    monkeypatch.setattr(
-        promote_application, "command", lambda *a, **k: pytest.fail("No service or network operation")
-    )
-    monkeypatch.setattr(
-        promote_application, "inspect_images", lambda *a: pytest.fail("No service inspection")
-    )
-    with pytest.raises(AssertionError, match="acceptance"):
-        promote_application.plan(tmp_path, "v0.3.0")
+def test_new_releases_require_native_smoke_tied_to_the_exact_commit(tmp_path):
+    value = candidate(tmp_path)
+    with pytest.raises(AssertionError, match="validated Airflow"):
+        ci_candidate.verify(tmp_path, require_airflow=True)
+
+    value["api_version"] = ci_candidate.AIRFLOW_CANDIDATE
+    proof_path = tmp_path / "dev-smoke.json"
+    proof = json.loads(proof_path.read_text()) | {"revision": value["commit"]}
+    proof.update({check: True for check in ci_candidate.AIRFLOW_SMOKE_CHECKS})
+    manifest_path = tmp_path / "candidate.json"
+
+    def save():
+        proof_path.write_text(json.dumps(proof))
+        manifest_path.write_text(json.dumps(value | {"dev_smoke_sha256": ci_candidate.digest(proof_path)}))
+
+    save()
+    assert ci_candidate.verify(tmp_path, require_airflow=True)["api_version"] == ci_candidate.AIRFLOW_CANDIDATE
+    proof["native_source_read"] = False
+    save()
+    with pytest.raises(AssertionError, match="Missing Airflow application proof"):
+        ci_candidate.verify(tmp_path, require_airflow=True)
+    proof["native_source_read"] = True
+    proof["revision"] = "c" * 40
+    save()
+    with pytest.raises(AssertionError, match="Image revision"):
+        ci_candidate.verify(tmp_path, require_airflow=True)
 
 
-def test_image_change_preserves_other_environment_bytes_and_refuses_ambiguous_key():
-    body = b"SYNTHETIC_SECRET=preserve-me\nKNOWLEDGE_IMAGE=sha256:old\nOTHER=value\n"
-    updated = promote_application.replace_image(body, "sha256:" + "d" * 64)
-    assert updated.replace(("sha256:" + "d" * 64).encode(), b"sha256:old") == body
+@pytest.mark.parametrize(
+    "change", ["missing", "digest", "revision", "application_image_id", "image_id", "private_data_used", "inference_executed"]
+)
+def test_paired_candidate_requires_inference_proof_for_both_exact_images(tmp_path, change):
+    value = candidate(tmp_path)
+    historical_assets = ci_candidate.release_assets(value)
+    app_path = tmp_path / "dev-smoke.json"
+    proof = json.loads(app_path.read_text()) | {"revision": value["commit"]}
+    proof.update({check: True for check in ci_candidate.AIRFLOW_SMOKE_CHECKS})
+    app_path.write_text(json.dumps(proof))
+    value.update(api_version=ci_candidate.PAIRED_CANDIDATE, dev_smoke_sha256=ci_candidate.digest(app_path),
+                 inference_image_id="sha256:" + "d" * 64)
+    inference = {
+        "status": "PASS",
+        "revision": value["commit"],
+        "image_id": value["inference_image_id"],
+        "application_image_id": value["image_id"],
+        "no_pif_runtime": True,
+        "dependency_lock_matches": True,
+        "offline_image": True,
+        "private_data_used": False,
+        "inference_executed": False,
+    }
+    inference_path = tmp_path / ci_candidate.INFERENCE_SMOKE
+    manifest = tmp_path / "candidate.json"
+
+    def save():
+        inference_path.write_text(json.dumps(inference))
+        value["inference_smoke_sha256"] = ci_candidate.digest(inference_path)
+        manifest.write_text(json.dumps(value))
+
+    save()
+    assert ci_candidate.verify(tmp_path, require_airflow=True) == value
+    assert ci_candidate.release_assets(value) == historical_assets + [ci_candidate.INFERENCE_SMOKE]
+    if change == "missing":
+        inference_path.unlink()
+    elif change == "digest":
+        inference_path.write_text("{}")
+    else:
+        inference[change] = True if type(inference[change]) is bool else "e" * len(inference[change])
+        save()
     with pytest.raises(AssertionError):
-        promote_application.replace_image(body + b"KNOWLEDGE_IMAGE=second\n", "sha256:" + "d" * 64)
-
-
-def test_atomic_environment_replace_remains_private(tmp_path, monkeypatch):
-    target = tmp_path / "runtime.env"
-    target.write_bytes(b"old")
-    monkeypatch.setattr(promote_application, "ENVIRONMENT", target)
-    promote_application.write_environment(b"new-complete-content")
-    assert target.read_bytes() == b"new-complete-content" and target.stat().st_mode & 0o077 == 0
-    assert list(tmp_path.iterdir()) == [target]
+        ci_candidate.verify(tmp_path, require_airflow=True)
