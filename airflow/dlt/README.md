@@ -9,8 +9,8 @@ O publicador confirma a pertença à raiz, a revisão e a permissão de download
 O módulo `pipelines.drive_inventory` recebe a configuração privada em stdin pelo runtime dlt. A saída contém apenas IDs de carregamento ou o tipo da falha. O scheduler deve serializar as execuções para a mesma identidade dlt. Testar com o Python dlt aprovado, a partir da raiz do projeto.
 
 ```sh
-PYTHONPATH=airflow/dlt:airflow/scripts python -m unittest discover -s airflow/tests/unit -v
-PYTHONPATH=airflow/dlt:airflow/scripts python -m unittest discover -s airflow/tests/integration -v
+PYTHONPATH=airflow/dlt:airflow/scripts:src python -m unittest discover -s airflow/tests/runtime -v
+PYTHONPATH=airflow/dlt:airflow/scripts:src python -m unittest discover -s airflow/tests/integration -v
 ```
 
 O teste de integração precisa de um PostgreSQL descartável em loopback, base `pdkp_inventory_fixture`, utilizador `pdkp_fixture` e variáveis `PDKP_DRIVE_FIXTURE_PORT` e `PDKP_DRIVE_FIXTURE_PASSWORD`. Confirma a escrita incremental, a recuperação do checkpoint com diretórios locais novos e a preservação da última versão quando uma listagem falha.

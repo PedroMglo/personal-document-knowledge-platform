@@ -10,11 +10,13 @@ from tempfile import TemporaryFile
 from typing import BinaryIO
 from urllib.error import URLError
 from urllib.parse import urlencode
-from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener, proxy_bypass
 
 FOLDER = "application/vnd.google-apps.folder"
 SHORTCUT = "application/vnd.google-apps.shortcut"
 DRIVE_READONLY = "https://www.googleapis.com/auth/drive.readonly"
+OAUTH_HOST = "oauth2.googleapis.com"
+DRIVE_HOST = "www.googleapis.com"
 GOOGLE_ID = re.compile(r"[A-Za-z0-9_-]+")
 SHA256 = re.compile(r"[A-Fa-f0-9]{64}")
 FILE_FIELDS = "id,mimeType,parents,trashed,version,sha256Checksum,capabilities(canDownload)"
@@ -55,17 +57,29 @@ class NoRedirect(HTTPRedirectHandler):
 class DriveAPI:
     """Use an owner-approved OAuth refresh credential supplied at task runtime."""
 
-    def __init__(self, client_id: str, client_secret: str, refresh_token: str):
-        self._opener = build_opener(ProxyHandler({}), NoRedirect())
+    def __init__(self, client_id: str, client_secret: str, refresh_token: str, *, proxies=None):
         if not all((client_id, client_secret, refresh_token)):
             raise DriveInventoryError("Missing Drive OAuth credentials")
+        if proxies is None:
+            self._opener = oauth_opener = build_opener(ProxyHandler({}), NoRedirect())
+        else:
+            if (
+                not isinstance(proxies, dict) or proxies.keys() != {"oauth", "api"}
+                or any(not isinstance(url, str) or not re.fullmatch(r"http://[a-z][a-z0-9-]{1,62}:\d{4,5}", url)
+                       or not 1024 <= int(url.rsplit(":", 1)[1]) <= 65535 for url in proxies.values())
+                or any(proxy_bypass(host) for host in (OAUTH_HOST, DRIVE_HOST))
+                or proxies["oauth"] == proxies["api"]
+            ):
+                raise DriveInventoryError("Google HTTPS proxy bindings are invalid")
+            oauth_opener = build_opener(ProxyHandler({"https": proxies["oauth"]}), NoRedirect())
+            self._opener = build_opener(ProxyHandler({"https": proxies["api"]}), NoRedirect())
         form = urlencode({
             "client_id": client_id,
             "client_secret": client_secret,
             "refresh_token": refresh_token,
             "grant_type": "refresh_token",
         })
-        token = self._request(Request("https://oauth2.googleapis.com/token", data=form.encode()))
+        token = self._request(Request(f"https://{OAUTH_HOST}/token", data=form.encode()), opener=oauth_opener)
         scope = token.get("scope")
         access_token = token.get("access_token")
         token_type = token.get("token_type")
@@ -75,9 +89,9 @@ class DriveAPI:
             raise DriveInventoryError("Drive OAuth did not return a scoped read-only bearer token")
         self._access_token = access_token
 
-    def _request(self, request: Request) -> dict:
+    def _request(self, request: Request, *, opener=None) -> dict:
         try:
-            with self._opener.open(request, timeout=20) as response:
+            with (self._opener if opener is None else opener).open(request, timeout=20) as response:
                 body = json.load(response)
         except (URLError, OSError, HTTPException, ValueError):
             raise DriveInventoryError("Google API request failed") from None
@@ -87,7 +101,7 @@ class DriveAPI:
 
     def _drive_request(self, path: str, params: dict) -> Request:
         return Request(
-            f"https://www.googleapis.com/drive/v3/{path}?{urlencode(params)}",
+            f"https://{DRIVE_HOST}/drive/v3/{path}?{urlencode(params)}",
             headers={"Authorization": f"Bearer {self._access_token}"},
         )
 

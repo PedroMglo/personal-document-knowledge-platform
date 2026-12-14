@@ -1,0 +1,12 @@
+version: 2
+models:
+  - name: paperless_current_routes
+    columns:
+      - name: paperless_id
+        data_tests: [not_null, unique]
+      - name: status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [ready, awaiting_archive, awaiting_ocr, awaiting_version, revoked]

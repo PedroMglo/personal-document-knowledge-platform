@@ -1,4 +1,3 @@
-import importlib.util
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,11 +5,10 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from airflow.sdk.exceptions import AirflowFailException, AirflowSkipException
+from deployment_fixture import approved_project
 
-ROOT = Path(__file__).resolve().parents[2]
-SPEC = importlib.util.spec_from_file_location("pdkp_drive_dag", ROOT / "dags/ingestion/drive_archive.py")
-intake_dag = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(intake_dag)
+with patch("pdkp_airflow.deployment.project_for", return_value=approved_project()):
+    from dags.ingestion import drive_archive as intake_dag
 
 
 class DriveArchiveDagTest(unittest.TestCase):
@@ -22,7 +20,8 @@ class DriveArchiveDagTest(unittest.TestCase):
         self.working_dir = TemporaryDirectory()
         self.addCleanup(self.working_dir.cleanup)
         config = {"drive": {"folder_id": "fixture", "oauth": {}},
-                  "archive": {"paperless": {"base": "http://pdkp-paperless-conformance:8000"},
+                  "drive_proxies": {"oauth": "http://proxy-fixture:31281", "api": "http://proxy-fixture:31282"},
+                  "archive": {"paperless": {"base": "http://pdkp-paperless-api:8000"},
                               "policy": {}, "max_bytes": 1024}}
         self.settings = patch.object(intake_dag, "settings", return_value=(Path("/fixture/python"),
                                      Path(self.working_dir.name), config))
@@ -49,11 +48,21 @@ class DriveArchiveDagTest(unittest.TestCase):
             with self.assertRaises(AirflowSkipException):
                 self.inventory.python_callable(outlet_events={})
 
+    def test_missing_proxy_binding_blocks_before_reading_credentials(self):
+        self.settings.stop()
+        deployment = intake_dag.DEPLOYMENT
+        with (patch.object(deployment, "runtime", return_value=({}, {})),
+              patch.object(deployment, "path", return_value=Path(self.working_dir.name)),
+              patch.object(deployment, "private_json") as private):
+            with self.assertRaisesRegex(AirflowFailException, "HTTPS proxy binding"):
+                self.inventory.python_callable(outlet_events={})
+        private.assert_not_called()
+
     def test_postgres_options_cannot_override_the_approved_target(self):
         self.postgres.stop()
         connection = SimpleNamespace(conn_type="postgres", host="postgres", port=5432,
-                                     schema=intake_dag.DATABASE, extra_dejson={"sslmode": "verify-full",
-                                                                               "dbname": "other-database"})
+                                     schema=intake_dag.RAW_TARGET[2], extra_dejson={"sslmode": "verify-full",
+                                                                                "dbname": "other-database"})
         with patch.object(intake_dag.Connection, "get", return_value=connection):
             with self.assertRaises(AirflowFailException):
                 intake_dag.postgres("pdkp_postgres_archive")

@@ -1,0 +1,16 @@
+services:
+  relay:
+    environment:
+      PDKP_AIRFLOW_SOCKET: /airflow-gpu/inference.sock
+      PDKP_AIRFLOW_WORKER_UID: ${PDKP_AIRFLOW_WORKER_UID:?approved worker UID required}
+      PDKP_AIRFLOW_SOCKET_GID: ${PDKP_AIRFLOW_SOCKET_GID:?approved socket group required}
+    group_add: ["${PDKP_AIRFLOW_SOCKET_GID:?approved socket group required}"]
+    volumes:
+      - type: volume
+        source: airflow_gpu
+        target: /airflow-gpu
+
+volumes:
+  airflow_gpu:
+    external: true
+    name: ${PDKP_AIRFLOW_SOCKET_VOLUME:?approved socket volume required}

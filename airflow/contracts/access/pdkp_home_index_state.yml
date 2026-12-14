@@ -1,0 +1,14 @@
+contract_version: 1
+access:
+  id: pdkp_home_index_state
+  type: volume
+  host: null
+  port: null
+  protocol: null
+  volume: pdkp_home_index_state
+  mount_path: /opt/airflow/project-state/pdkp/home_index
+  mode: rw
+request:
+  project_id: pdkp
+  required_by: [pdkp.home.index_paperless]
+  justification: Guardar pacotes dlt pendentes, referências privadas da execução e artefactos dbt do domínio home no ambiente do worker.

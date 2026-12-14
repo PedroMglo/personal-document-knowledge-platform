@@ -3,8 +3,10 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
+from typing import Annotated
 
 import yaml
+from pdkp_paperless import validate_sensitivity
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
@@ -17,6 +19,7 @@ class Route(Strict):
     deny_any_tags: list[str] = Field(default_factory=lambda: ["Sensivel/Restrito", "Rever/Indexacao"])
     approved_owner_ids: list[int] = Field(min_length=1)
     approval_tag: str = "Indexacao/Aprovada"
+    document_type_ids: list[Annotated[int, Field(gt=0, strict=True)]] | None = Field(default=None, min_length=1)
 
 
 class EmbeddingConfig(Strict):
@@ -75,22 +78,7 @@ class Domain(Strict):
 
     @model_validator(mode="after")
     def reviewed_sensitivity_policy(self):
-        if self.sensitivity == "technical":
-            if self.allow_restricted:
-                raise ValueError("Restricted opt-in requires a separate restricted domain")
-        elif self.sensitivity == "restricted":
-            if (
-                not self.allow_restricted
-                or "Sensivel/Restrito" not in self.route.require_all_tags
-                or "Sensivel/Restrito" in self.route.deny_any_tags
-                or not self.route.approval_tag.strip()
-                or self.route.approval_tag == "Indexacao/Aprovada"
-            ):
-                raise ValueError(
-                    "Restricted domains require explicit opt-in, restricted routing and a separate approval tag"
-                )
-        else:
-            raise ValueError("Unknown domain sensitivity")
+        validate_sensitivity(self.sensitivity, self.allow_restricted, self.route)
         return self
 
     def dsn(self, migrate: bool = False) -> str:

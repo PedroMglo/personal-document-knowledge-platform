@@ -11,6 +11,10 @@ from typing import Protocol
 from .db import ROOT
 
 
+def with_index_migrations(paths):
+    return list(dict.fromkeys([*paths, *sorted((ROOT / "db/index").glob("*.sql"))]))
+
+
 @dataclass
 class Proposal:
     entity_kind: str
@@ -45,7 +49,7 @@ class GenericAdapter:
         return "O domínio é genérico. Não pressuponhas que os documentos são sobre habitação ou equipamentos."
 
     def migrations(self):
-        return sorted((ROOT / "db/generic").glob("*.sql"))
+        return with_index_migrations(sorted((ROOT / "db/generic").glob("*.sql")))
 
     def propose(self, text):
         return []
@@ -72,7 +76,7 @@ class HomeAdapter:
         )
 
     def migrations(self):
-        return sorted((ROOT / "db/migrations").glob("*.sql"))
+        return with_index_migrations(sorted((ROOT / "db/migrations").glob("*.sql")))
 
     def capabilities(self):
         return ["search", "evidence", "proposals", "inventory", "maintenance", "rooms", "entity_search"]

@@ -1,15 +1,10 @@
-"""Full schema validation plus the same pure grounding policy used by the PIF plugin."""
+"""Validate structured outputs and ground them in their source text."""
 
-import json
-from pathlib import Path
-
-from jsonschema import Draft202012Validator
+from pdkp_ai.extraction_contracts import extraction_contract
 
 from .ai_grounding import InvalidAIOutput, find_evidence, ground_extraction
 
-SCHEMA_PATH = Path(__file__).resolve().parents[2] / "contracts/home-ai-extraction-v1.schema.json"
-SCHEMA = json.loads(SCHEMA_PATH.read_text())
-VALIDATOR = Draft202012Validator(SCHEMA)
+SCHEMA, VALIDATOR = extraction_contract("home")
 
 
 def validate_extraction(output: dict, **source):

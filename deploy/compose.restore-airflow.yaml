@@ -1,0 +1,10 @@
+# Use together with compose.restore.yaml for a verified Airflow recovery archive.
+services:
+  broker:
+    user: '${RESTORE_FILE_OWNER:-1000:1000}'
+    command: [valkey-server, --appendonly, 'yes', --aof-load-truncated, 'no']
+    volumes:
+      - type: bind
+        source: ${RESTORE_FILES:?set verified restored files}/paperless_broker
+        target: /data
+        bind: {create_host_path: false, selinux: Z}

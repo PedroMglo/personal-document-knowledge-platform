@@ -1566,28 +1566,68 @@
             "pattern": "^home\\.(room|material|equipment|energy|maintenance|relation|proposal)\\.v1$",
             "title": "Record Type"
           },
+          "index_batch_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Index Batch Id"
+          },
           "pif_project": {
-            "type": "string",
-            "maxLength": 128,
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Pif Project"
           },
           "pif_pipeline": {
-            "type": "string",
-            "maxLength": 128,
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Pif Pipeline"
           },
           "pif_target": {
-            "type": "string",
-            "maxLength": 128,
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Pif Target"
           },
           "extraction_run_id": {
-            "type": "string",
-            "maxLength": 128,
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Extraction Run Id"
           },
           "decision": {
@@ -1636,10 +1676,6 @@
         "type": "object",
         "required": [
           "record_type",
-          "pif_project",
-          "pif_pipeline",
-          "pif_target",
-          "extraction_run_id",
           "decision"
         ],
         "title": "DocumentaryReview"
@@ -1987,6 +2023,18 @@
             "type": "boolean",
             "title": "Resolve Conflict",
             "default": false
+          },
+          "index_batch_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Index Batch Id"
           }
         },
         "additionalProperties": false,

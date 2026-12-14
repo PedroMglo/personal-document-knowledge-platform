@@ -15,6 +15,7 @@ class QueryService:
         self.registry = registry
         self.principal = principal
         self.verified = {}
+        self.verified_batches = {}
         self.verified_versions = {}
 
     def verified_arrays(self, permitted):
@@ -23,6 +24,9 @@ class QueryService:
             [self.verified[x][0] for x in permitted],
             [self.verified[x][1] for x in permitted],
         )
+
+    def verified_index_arrays(self, permitted):
+        return (*self.verified_arrays(permitted), [self.verified_batches.get(x, "") for x in permitted])
 
     def source_reference(self, domain, document_id, fingerprint, indexed_at):
         return {
@@ -77,7 +81,7 @@ class QueryService:
             routes = {
                 r["paperless_id"]: r
                 for r in conn.execute(
-                    "SELECT paperless_id,fingerprint,metadata_revision FROM document_routes "
+                    "SELECT paperless_id,fingerprint,metadata_revision,index_batch_id FROM document_routes "
                     "JOIN domains ON domains.id=document_routes.domain_id "
                     "WHERE domain_id=%s AND state='active' AND enabled=true AND domains.route_revision=%s",
                     (domain.id, domain.route_revision),
@@ -86,7 +90,7 @@ class QueryService:
         with connection(domain.dsn()) as conn:
             candidates = conn.execute(
                 "SELECT id,paperless_id,content_fingerprint,metadata_revision,"
-                "route_revision,model_key FROM documents.sources WHERE state='active' "
+                "route_revision,model_key,index_batch_id FROM documents.sources WHERE state='active' "
                 "AND sensitivity=%s "
                 + ("AND paperless_id=%s " if document_id else "")
                 + "ORDER BY paperless_id LIMIT 1001",
@@ -108,7 +112,8 @@ class QueryService:
                 if time.monotonic() - started > 20:
                     raise SourceUnavailable("Authorization time budget exceeded")
                 route = routes.get(source["paperless_id"])
-                if not route or source["route_revision"] != domain.route_revision:
+                if (not route or source["route_revision"] != domain.route_revision
+                        or route.get("index_batch_id") != source.get("index_batch_id")):
                     continue
                 doc = client.get_document(source["paperless_id"], tags)
                 if (
@@ -122,6 +127,7 @@ class QueryService:
                 ):
                     permitted.append(source["id"])
                     self.verified[source["id"]] = (doc.fingerprint, doc.metadata_revision)
+                    self.verified_batches[source["id"]] = str(source.get("index_batch_id") or "")
                     self.verified_versions[source["paperless_id"]] = doc.version_id
         finally:
             client.close()
@@ -146,16 +152,18 @@ class QueryService:
                 """
                 WITH authorized AS MATERIALIZED (
                     SELECT c.id,c.source_id,c.content,c.page_no,c.chunk_no,c.search_text
-                    FROM documents.chunks c JOIN documents.sources s ON s.id=c.source_id
-                    WHERE s.state='active' AND (s.id::text,s.content_fingerprint,s.metadata_revision)
-                        IN (SELECT * FROM unnest(%s::text[],%s::text[],%s::text[]))
+                    FROM documents.readable_chunks c JOIN documents.sources s ON s.id=c.source_id
+                    WHERE s.state='active'
+                        AND (s.id::text,s.content_fingerprint,s.metadata_revision,coalesce(s.index_batch_id::text,''))
+                        IN (SELECT * FROM unnest(%s::text[],%s::text[],%s::text[],%s::text[]))
                 ), lexical AS (
                     SELECT id,row_number() OVER(ORDER BY ts_rank_cd(search_text,
                         websearch_to_tsquery('portuguese',%s)) DESC,id) AS rank
                     FROM authorized WHERE search_text @@ websearch_to_tsquery('portuguese',%s)
                 ), semantic AS (
                     SELECT a.id,row_number() OVER(ORDER BY e.embedding <=> %s::vector,a.id) AS rank
-                    FROM authorized a JOIN search.chunk_embeddings e ON e.chunk_id=a.id WHERE e.model_key=%s
+                    FROM authorized a JOIN search.readable_embeddings e
+                        ON e.chunk_id=a.id AND e.source_id=a.source_id WHERE e.model_key=%s
                 ), scored AS (
                     SELECT a.*,CASE WHEN %s='lexical' THEN coalesce(1.0/(60+l.rank),0)
                         WHEN %s='semantic' THEN coalesce(1.0/(60+v.rank),0)
@@ -167,7 +175,7 @@ class QueryService:
                 ORDER BY c.score DESC,c.id LIMIT %s OFFSET %s
             """,
                 (
-                    *self.verified_arrays(permitted),
+                    *self.verified_index_arrays(permitted),
                     query,
                     query,
                     vector_literal(vector),
@@ -196,14 +204,15 @@ class QueryService:
             conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
             source = conn.execute(
                 "SELECT paperless_id,title,content_fingerprint,last_synced_at "
-                "FROM documents.sources WHERE id=%s AND content_fingerprint=%s AND metadata_revision=%s AND state='active'",
-                (permitted[0], *self.verified[permitted[0]]),
+                "FROM documents.sources WHERE id=%s AND content_fingerprint=%s AND metadata_revision=%s "
+                "AND coalesce(index_batch_id::text,'')=%s AND state='active'",
+                (permitted[0], *self.verified[permitted[0]], self.verified_batches.get(permitted[0], "")),
             ).fetchone()
             if not source:
                 raise Denied("Source changed during verification; retry")
             source["chunks"] = conn.execute(
                 "SELECT chunk_no,content AS excerpt,page_no AS page "
-                "FROM documents.chunks WHERE source_id=%s ORDER BY chunk_no LIMIT 100",
+                "FROM documents.readable_chunks WHERE source_id=%s ORDER BY chunk_no LIMIT 100",
                 (permitted[0],),
             ).fetchall()
         source["untrusted_document_content"] = True
@@ -231,29 +240,50 @@ class QueryService:
             return []
         with connection(domain.dsn()) as conn:
             rows = conn.execute(
-                "SELECT e.*,s.content_fingerprint,s.last_synced_at, "
-                "r.decision AS human_decision,r.actor AS reviewed_by,r.created_at AS reviewed_at "
-                "FROM core.documented_entities e "
-                "JOIN documents.sources s ON s.id=e.source_id "
-                "LEFT JOIN LATERAL (SELECT decision,actor,created_at FROM ingestion.documentary_reviews r "
-                "WHERE r.source_id=e.source_id AND r.entity_id=e.entity_id AND r.record_type=e.record_type "
-                "AND r.pif_project=e.pif_project AND r.pif_pipeline=e.pif_pipeline AND r.pif_target=e.pif_target "
-                "AND r.source_revision=e.source_revision AND r.extraction_run_id=e.extraction_run_id "
-                "ORDER BY created_at DESC,id DESC LIMIT 1) r ON true "
-                "JOIN documents.chunks c ON c.source_id=e.source_id AND c.page_no=e.physical_page "
-                "AND c.content_hash=e.source_hash "
-                "WHERE s.state='active' AND e.source_revision=s.content_fingerprint AND e.extraction_run_id=s.activation_run_id "
-                "AND substring(c.content FROM e.evidence_start+1 FOR e.evidence_end-e.evidence_start)=e.evidence_quote "
-                "AND (s.id::text,s.content_fingerprint,s.metadata_revision) "
-                "IN (SELECT * FROM unnest(%s::text[],%s::text[],%s::text[])) "
-                "AND (%s::text IS NULL OR e.record_type=%s) "
-                "AND (%s::text IS NULL OR lower(e.payload->>'room')=lower(%s)) "
-                "AND (%s::text IS NULL OR to_tsvector('portuguese',concat_ws(' ',e.payload->>'label',"
-                "e.payload->>'value',e.payload->>'manufacturer',e.payload->>'model',e.payload->>'reference')) "
-                "@@ websearch_to_tsquery('portuguese',%s)) "
-                "ORDER BY e.paperless_document_id,e.physical_page,e.entity_id LIMIT %s OFFSET %s",
+                """
+                WITH authorized AS MATERIALIZED (
+                    SELECT s.* FROM documents.sources AS s WHERE s.state='active'
+                    AND (s.id::text,s.content_fingerprint,s.metadata_revision,coalesce(s.index_batch_id::text,''))
+                        IN (SELECT * FROM unnest(%s::text[],%s::text[],%s::text[],%s::text[]))
+                ), records AS (
+                    SELECT to_jsonb(e) AS record,NULL::uuid AS index_batch_id,
+                           s.content_fingerprint,s.last_synced_at,
+                           r.decision AS human_decision,r.actor AS reviewed_by,r.created_at AS reviewed_at
+                    FROM authorized s JOIN core.documented_entities e ON e.source_id=s.id
+                    LEFT JOIN LATERAL (
+                        SELECT decision,actor,created_at FROM ingestion.documentary_reviews r
+                        WHERE r.source_id=e.source_id AND r.entity_id=e.entity_id AND r.record_type=e.record_type
+                        AND r.pif_project=e.pif_project AND r.pif_pipeline=e.pif_pipeline AND r.pif_target=e.pif_target
+                        AND r.source_revision=e.source_revision AND r.extraction_run_id=e.extraction_run_id
+                        ORDER BY created_at DESC,id DESC LIMIT 1
+                    ) r ON true
+                    JOIN documents.chunks c ON c.source_id=e.source_id AND c.page_no=e.physical_page
+                                           AND c.content_hash=e.source_hash
+                    WHERE s.index_batch_id IS NULL AND e.source_revision=s.content_fingerprint
+                    AND e.extraction_run_id=s.activation_run_id
+                    AND substring(c.content FROM e.evidence_start+1 FOR e.evidence_end-e.evidence_start)=e.evidence_quote
+                    UNION ALL
+                    SELECT d.documentary,d.batch_id,s.content_fingerprint,s.last_synced_at,
+                           r.decision,r.actor,r.created_at
+                    FROM authorized s JOIN ingestion.index_documentary_records d ON d.batch_id=s.index_batch_id
+                    LEFT JOIN LATERAL (
+                        SELECT decision,actor,created_at FROM ingestion.index_documentary_reviews r
+                        WHERE (r.batch_id,r.record_type,r.entity_id)=(d.batch_id,d.record_type,d.entity_id)
+                        ORDER BY created_at DESC,id DESC LIMIT 1
+                    ) r ON true
+                    WHERE d.record_type LIKE 'home.%%'
+                )
+                SELECT * FROM records
+                WHERE (%s::text IS NULL OR record->>'record_type'=%s)
+                AND (%s::text IS NULL OR lower(record->'payload'->>'room')=lower(%s))
+                AND (%s::text IS NULL OR to_tsvector('portuguese',concat_ws(' ',record->'payload'->>'label',
+                    record->'payload'->>'value',record->'payload'->>'manufacturer',record->'payload'->>'model',
+                    record->'payload'->>'reference')) @@ websearch_to_tsquery('portuguese',%s))
+                ORDER BY (record->>'paperless_document_id')::bigint,(record->>'physical_page')::integer,
+                         record->>'entity_id' LIMIT %s OFFSET %s
+                """,
                 (
-                    *self.verified_arrays(permitted),
+                    *self.verified_index_arrays(permitted),
                     kind,
                     f"home.{kind}.v1",
                     room,
@@ -265,6 +295,7 @@ class QueryService:
                 ),
             ).fetchall()
         for row in rows:
+            row.update(row.pop("record"))
             row["source"] = self.source_reference(
                 domain,
                 row["paperless_document_id"],
@@ -289,7 +320,8 @@ class QueryService:
             return conn.execute(
                 "SELECT p.* FROM ingestion.proposals p JOIN documents.sources s ON s.id=p.source_id "
                 "WHERE (s.id::text,s.content_fingerprint,s.metadata_revision) "
-                "IN (SELECT * FROM unnest(%s::text[],%s::text[],%s::text[])) AND s.state='active' "
+                "IN (SELECT * FROM unnest(%s::text[],%s::text[],%s::text[])) "
+                "AND s.state='active' AND s.index_batch_id IS NULL "
                 "AND p.source_fingerprint=s.content_fingerprint AND p.provenance_available=true "
                 "ORDER BY p.created_at,p.id LIMIT %s OFFSET %s",
                 (*self.verified_arrays(permitted), limit, offset),

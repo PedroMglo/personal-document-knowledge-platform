@@ -98,11 +98,11 @@ def publish_batch(ledger, archive, drive, folder_id, staging_dir, max_bytes):
     return dict(tally)
 
 
-def run(*, folder_id, oauth, database, paperless, policy, staging_dir, max_bytes):
+def run(*, folder_id, oauth, database, paperless, policy, staging_dir, max_bytes, proxies=None):
     staging = Path(staging_dir)
     if not staging.is_absolute() or not staging.is_dir():
         raise ArchiveError("An absolute provisioned archive staging directory is required")
-    drive = DriveAPI(**oauth)
+    drive = DriveAPI(**oauth, proxies=proxies)
     with closing(psycopg2.connect(**database)) as connection:
         with closing(PaperlessArchive(**paperless, policy=ArchivePolicy(**policy))) as archive:
             return publish_batch(Ledger(connection), archive, drive, folder_id, staging, max_bytes)

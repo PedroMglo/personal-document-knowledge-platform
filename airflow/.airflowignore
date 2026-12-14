@@ -3,4 +3,6 @@ dbt/**
 scripts/**
 tests/**
 docs/**
+connections/**
 contracts/**
+pdkp_airflow/**

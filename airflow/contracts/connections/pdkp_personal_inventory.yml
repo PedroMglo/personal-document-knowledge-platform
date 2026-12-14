@@ -1,0 +1,22 @@
+contract_version: 1
+connection:
+  conn_id: pdkp_personal_inventory
+  conn_type: postgres
+  description: Carregar observações e checkpoints dlt do domínio personal.
+  host: null
+  port: null
+  schema: null
+  login: null
+  password: null
+  extra:
+    sslmode: verify-full
+    sslrootcert: /run/project-secrets/ca.crt
+    sslcert: /run/project-secrets/pdkp_personal_inventory.crt
+    sslkey: /run/project-secrets/pdkp_personal_inventory.key
+    connect_timeout: 5
+credentials:
+  secret_ref: pdkp_personal_inventory
+request:
+  project_id: pdkp
+  required_by: [pdkp.personal.reconcile_paperless]
+  justification: Carregar inventário e estado dlt apenas nos schemas raw e staging do domínio personal, com identidade dedicada à ingestão.

@@ -70,7 +70,7 @@ def test_plugin_vendors_the_same_pure_grounding_policy():
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1]
-    assert (root / "src/knowledge/ai_grounding.py").read_bytes() == (
+    assert (root / "airflow/scripts/pdkp_ai/grounding.py").read_bytes() == (
         root / "processors/home_ai/pif_home_ai/_grounding.py"
     ).read_bytes()
 

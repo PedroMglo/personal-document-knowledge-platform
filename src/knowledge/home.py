@@ -228,7 +228,7 @@ def review(service, key, proposal_id, decision, asset_id=None, resolve_conflict=
         proposal = conn.execute(
             "SELECT p.* FROM ingestion.proposals p JOIN documents.sources s "
             "ON s.id=p.source_id WHERE p.id=%s AND p.source_id=ANY(%s::uuid[]) "
-            "AND p.source_fingerprint=s.content_fingerprint AND s.state='active' "
+            "AND p.source_fingerprint=s.content_fingerprint AND s.state='active' AND s.index_batch_id IS NULL "
             "AND (s.id::text,s.content_fingerprint,s.metadata_revision) "
             "IN (SELECT * FROM unnest(%s::text[],%s::text[],%s::text[])) FOR UPDATE OF p,s",
             (proposal_id, permitted, *service.verified_arrays(permitted)),

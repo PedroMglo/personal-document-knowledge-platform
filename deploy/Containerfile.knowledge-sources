@@ -9,6 +9,8 @@ ARG SDK_SHA256
 ARG SDK_WHEEL
 RUN python -c 'import hashlib,sys,pathlib; assert hashlib.sha256(pathlib.Path("/app/deploy/requirements.runtime.txt").read_bytes()).hexdigest()==sys.argv[1]; assert hashlib.sha256((pathlib.Path("/app") / sys.argv[3]).read_bytes()).hexdigest()==sys.argv[2]' "$RUNTIME_LOCK_SHA256" "$SDK_SHA256" "$SDK_WHEEL"
 COPY src /app/src
+COPY airflow/scripts/pdkp_paperless /app/src/pdkp_paperless
+COPY airflow/scripts/pdkp_ai /app/src/pdkp_ai
 COPY db /app/db
 COPY web /app/web
 COPY contracts /app/contracts

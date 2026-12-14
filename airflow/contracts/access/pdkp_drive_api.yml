@@ -11,4 +11,4 @@ access:
 request:
   project_id: pdkp
   required_by: [pdkp.documents.drive_archive]
-  justification: Consultar apenas a árvore de ensaio aprovada pela API Google Drive e descarregar ou exportar revisões autorizadas, com conta de leitura dedicada e sem âmbito de escrita.
+  justification: Consultar a árvore aprovada para o ambiente e transferir somente revisões autorizadas com a identidade Drive de leitura. Pedir um listener HTTPS CONNECT dedicado ao endpoint oficial de ficheiros.

@@ -32,11 +32,19 @@ pif-sdk = {path = "vendor/pif-sdk/pif_sdk-0.3.4-py3-none-any.whl"}
 knowledge = "knowledge.cli:main"
 knowledge-mcp = "knowledge.mcp_server:main"
 
-[tool.setuptools.packages.find]
-where = ["src"]
+[tool.setuptools]
+packages = ["knowledge", "pdkp_paperless", "pdkp_ai"]
+
+[tool.setuptools.package-dir]
+knowledge = "src/knowledge"
+pdkp_paperless = "airflow/scripts/pdkp_paperless"
+pdkp_ai = "airflow/scripts/pdkp_ai"
+
+[tool.setuptools.package-data]
+pdkp_ai = ["*.schema.json"]
 
 [tool.pytest.ini_options]
-pythonpath = ["src", "."]
+pythonpath = ["src", "airflow/scripts", "."]
 testpaths = ["tests"]
 markers = ["integration: requires disposable PostgreSQL and Paperless"]
 

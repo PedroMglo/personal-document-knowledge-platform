@@ -8,13 +8,13 @@ from pathlib import Path
 from sources.pdkp_drive import DriveAPI, drive_inventory
 
 
-def load_drive_inventory(*, folder_id: str, oauth: dict, credentials: dict, state_dir: str):
+def load_drive_inventory(*, folder_id: str, oauth: dict, credentials: dict, state_dir: str, proxies=None):
     import dlt
 
     state_path = Path(state_dir)
     if not state_path.is_absolute() or not state_path.is_dir():
         raise ValueError("An absolute provisioned dlt state directory is required")
-    api = DriveAPI(**oauth)
+    api = DriveAPI(**oauth, proxies=proxies)
     pipeline = dlt.pipeline(
         pipeline_name="pdkp_drive_inventory",
         destination=dlt.destinations.postgres(credentials=credentials),

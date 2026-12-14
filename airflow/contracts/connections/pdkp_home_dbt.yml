@@ -1,0 +1,22 @@
+contract_version: 1
+connection:
+  conn_id: pdkp_home_dbt
+  conn_type: postgres
+  description: Ler observações confirmadas e validar rotas dbt do domínio home.
+  host: null
+  port: null
+  schema: null
+  login: null
+  password: null
+  extra:
+    sslmode: verify-full
+    sslrootcert: /run/project-secrets/ca.crt
+    sslcert: /run/project-secrets/pdkp_home_dbt.crt
+    sslkey: /run/project-secrets/pdkp_home_dbt.key
+    connect_timeout: 5
+credentials:
+  secret_ref: pdkp_home_dbt
+request:
+  project_id: pdkp
+  required_by: [pdkp.home.reconcile_paperless, pdkp.home.index_paperless]
+  justification: Ler inventário raw e candidatos de indexação e criar modelos apenas em pdkp_models na base do domínio home, com identidade separada da carga dlt.

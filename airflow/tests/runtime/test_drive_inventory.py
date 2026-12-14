@@ -1,5 +1,6 @@
 import copy
 import hashlib
+import json
 import unittest
 from io import BytesIO
 from tempfile import TemporaryDirectory
@@ -127,6 +128,27 @@ class DriveInventoryTest(unittest.TestCase):
         with patch.object(DriveAPI, "_request", return_value=token):
             with self.assertRaises(DriveInventoryError):
                 DriveAPI("fixture-id", "fixture-secret", "fixture-refresh")
+
+    def test_oauth_and_content_use_distinct_reviewed_proxy_listeners(self):
+        proxies = {"oauth": "http://proxy-fixture:31281", "api": "http://proxy-fixture:31282"}
+        token = {"token_type": "Bearer", "access_token": "fixture", "scope": DRIVE_READONLY}
+        oauth, content = Mock(), Mock()
+        oauth.open.return_value = BytesIO(json.dumps(token).encode())
+        content.open.return_value = BytesIO(b'{"files":[]}')
+        with (patch("sources.pdkp_drive.proxy_bypass", return_value=False),
+              patch("sources.pdkp_drive.build_opener", side_effect=[oauth, content]) as build):
+            api = DriveAPI("fixture-id", "fixture-secret", "fixture-refresh", proxies=proxies)
+            self.assertEqual(api.get("files", {}), {"files": []})
+        self.assertEqual([call.args[0].proxies for call in build.call_args_list],
+                         [{"https": proxies["oauth"]}, {"https": proxies["api"]}])
+        self.assertEqual(oauth.open.call_args.args[0].host, "oauth2.googleapis.com")
+        self.assertEqual(content.open.call_args.args[0].host, "www.googleapis.com")
+        self.assertEqual(content.open.call_args.args[0].get_header("Authorization"), "Bearer fixture")
+        with (patch("sources.pdkp_drive.proxy_bypass", return_value=True),
+              patch("sources.pdkp_drive.build_opener") as build):
+            with self.assertRaisesRegex(DriveInventoryError, "proxy bindings"):
+                DriveAPI("fixture-id", "fixture-secret", "fixture-refresh", proxies=proxies)
+        build.assert_not_called()
 
     def test_download_checks_scoped_ancestry_and_version_before_and_after(self):
         content = b"%PDF-1.7 fixture"

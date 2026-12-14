@@ -10,6 +10,8 @@ RUN /opt/knowledge-venv/bin/pip install --no-index --no-deps --require-hashes --
     /opt/knowledge-venv/bin/pip check && rm /tmp/pif-sdk.txt
 COPY deploy/requirements.runtime.txt /app/deploy/requirements.runtime.txt
 COPY src /app/src
+COPY airflow/scripts/pdkp_paperless /app/src/pdkp_paperless
+COPY airflow/scripts/pdkp_ai /app/src/pdkp_ai
 COPY db /app/db
 COPY web /app/web
 COPY contracts /app/contracts

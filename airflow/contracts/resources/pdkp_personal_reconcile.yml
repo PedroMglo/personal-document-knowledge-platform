@@ -1,0 +1,13 @@
+contract_version: 1
+resource:
+  id: pdkp_personal_reconcile
+  cpu: null
+  memory_mb: null
+  gpu_count: null
+  pool: pdkp_personal_reconcile
+  pool_slots: 1
+  max_concurrent_tasks: 1
+request:
+  project_id: pdkp
+  required_by: [pdkp.personal.reconcile_paperless]
+  justification: Serializar a carga dlt e a validação dbt sobre a mesma política e as mesmas tabelas do domínio personal.

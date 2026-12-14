@@ -3,10 +3,10 @@ connection:
   conn_id: pdkp_postgres_raw
   conn_type: postgres
   description: Escrever inventário e estado incremental dlt na base de conformidade.
-  host: postgres
-  port: 5432
-  schema: pdkp_airflow_conformance
-  login: pdkp_conformance_raw
+  host: null
+  port: null
+  schema: null
+  login: null
   password: null
   extra:
     sslmode: verify-full
@@ -19,4 +19,4 @@ credentials:
 request:
   project_id: pdkp
   required_by: [pdkp.documents.drive_archive]
-  justification: Carregar o inventário e manter o estado dlt em pdkp_raw e no staging nativo da base de conformidade do PDKP. A conta tem apenas os privilégios necessários nesses schemas.
+  justification: Carregar o inventário e manter o estado dlt em pdkp_raw e no staging nativo da base de ingestão Drive deste ambiente. A conta tem apenas os privilégios necessários nesses schemas.

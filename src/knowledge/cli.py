@@ -5,7 +5,7 @@ import json
 import os
 import time
 
-from .adapters import adapter
+from .adapters import adapter, with_index_migrations
 from .config import Registry
 from .db import ROOT, connection, migrate
 
@@ -21,7 +21,7 @@ def migrate_registry(registry):
             migrate(
                 domain.dsn(migrate=True),
                 domain.database,
-                adapter(domain.adapter).migrations(),
+                with_index_migrations(adapter(domain.adapter).migrations()),
                 namespace=domain.adapter,
             )
     from .sync import register_domains

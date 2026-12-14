@@ -1,0 +1,22 @@
+contract_version: 1
+connection:
+  conn_id: pdkp_personal_index_writer
+  conn_type: postgres
+  description: Ler rotas validadas e carregar recibos e candidatos apenas no schema pdkp_index_raw deste domínio.
+  host: null
+  port: null
+  schema: null
+  login: null
+  password: null
+  extra:
+    sslmode: verify-full
+    sslrootcert: /run/project-secrets/ca.crt
+    sslcert: /run/project-secrets/pdkp_personal_index_writer.crt
+    sslkey: /run/project-secrets/pdkp_personal_index_writer.key
+    connect_timeout: 5
+credentials:
+  secret_ref: pdkp_personal_index_writer
+request:
+  project_id: pdkp
+  required_by: [pdkp.personal.index_paperless]
+  justification: Ler rotas validadas e carregar recibos e candidatos apenas no schema pdkp_index_raw deste domínio.

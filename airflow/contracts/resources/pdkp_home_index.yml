@@ -1,0 +1,13 @@
+contract_version: 1
+resource:
+  id: pdkp_home_index
+  cpu: null
+  memory_mb: null
+  gpu_count: null
+  pool: pdkp_home_index
+  pool_slots: 1
+  max_concurrent_tasks: 1
+request:
+  project_id: pdkp
+  required_by: [pdkp.home.index_paperless]
+  justification: Serializar os trabalhos mapeados sobre os pacotes dlt do domínio home. A inferência usa um relay aprovado fora do worker.

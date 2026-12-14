@@ -218,6 +218,23 @@
           "default": "Indexacao/Aprovada",
           "title": "Approval Tag",
           "type": "string"
+        },
+        "document_type_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "exclusiveMinimum": 0,
+                "type": "integer"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Document Type Ids"
         }
       },
       "required": [

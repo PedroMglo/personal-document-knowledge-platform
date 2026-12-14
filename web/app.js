@@ -121,7 +121,8 @@ function show(data) {
         const button=node("button",label);
         button.disabled=decision==="documentary_confirmed" && ["unknown","conflict"].includes(row.documentary_status);
         button.onclick=async()=>{try {
-          const body=Object.fromEntries(["record_type","pif_project","pif_pipeline","pif_target","extraction_run_id"].map(k=>[k,row[k]]));
+          const fields=row.index_batch_id?["record_type","index_batch_id"]:["record_type","pif_project","pif_pipeline","pif_target","extraction_run_id"];
+          const body=Object.fromEntries(fields.map(k=>[k,row[k]]));
           await api(`/v1/domains/${$("domain").value}/documented-entities/${row.entity_id}/review`,{method:"POST",body:JSON.stringify({...body,decision})});
           message(states[decision]);show(await api(`/v1/domains/${$("domain").value}/documented-entities?limit=100`));
         } catch(e){message(e.message);}};
@@ -150,7 +151,7 @@ function show(data) {
       const conflict=document.createElement("input");conflict.type="checkbox";conflictLabel.prepend(conflict);if(hasInventory)card.append(conflictLabel);
       for (const [decision, label] of [["confirm", "Confirmar"], ["reject", "Rejeitar"]]) {
         const b = node("button", label); b.onclick = async () => {
-          try { const r = await api(`/v1/domains/${$("domain").value}/proposals/${row.id}/review`, {method:"POST", body:JSON.stringify({decision, asset_id:asset.value || null,resolve_conflict:conflict.checked})});
+          try { const r = await api(`/v1/domains/${$("domain").value}/proposals/${row.id}/review`, {method:"POST", body:JSON.stringify({decision, asset_id:asset.value || null,resolve_conflict:conflict.checked,index_batch_id:row.index_batch_id})});
             message(`Proposta: ${states[r.state] || r.state}`); b.disabled=true; }
           catch(e) { message(e.message); }
         }; card.append(b);

@@ -11,4 +11,4 @@ access:
 request:
   project_id: pdkp
   required_by: [pdkp.documents.drive_archive]
-  justification: Renovar o token de leitura do Drive da conta de conformidade através do endpoint OAuth oficial. A credencial fica no volume privado aprovado do worker.
+  justification: Renovar o token da identidade Drive de leitura aprovada para o ambiente através do endpoint OAuth oficial. Pedir um listener HTTPS CONNECT dedicado a este destino. A credencial fica no volume privado aprovado do worker.

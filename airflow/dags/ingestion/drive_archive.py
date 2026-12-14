@@ -6,68 +6,50 @@ import os
 import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from urllib.parse import urlsplit
 
-import yaml
 from airflow.sdk import Asset, AssetAlias, Connection, Variable, dag, task
-from airflow.sdk.exceptions import AirflowFailException, AirflowSkipException
+from airflow.sdk.exceptions import AirflowFailException
+from pdkp_airflow.deployment import Deployment, postgres_namespace
 from resource_gate import assert_resources_ready
 
 LOG = logging.getLogger(__name__)
 DAG_ID = "pdkp.documents.drive_archive"
 POOL = "pdkp_intake"
-DATABASE = "pdkp_airflow_conformance"
-DRIVE_FOLDER = Asset("gdrive://pdkp-conformance/approved-root")
-RAW_INVENTORY = Asset(f"postgres://postgres:5432/{DATABASE}/pdkp_raw/drive_inventory")
-PUBLICATIONS = Asset(f"postgres://postgres:5432/{DATABASE}/pdkp_archive/drive_publications")
-PAPERLESS = Asset("http://pdkp-paperless-conformance:8000/api/documents/")
-INVENTORY_OUTPUT = AssetAlias("pdkp-conformance-drive-inventory")
-ARCHIVE_OUTPUT = AssetAlias("pdkp-conformance-drive-archive")
-POSTGRES_OPTIONS = {"sslmode", "sslrootcert", "sslcert", "sslkey", "sslcrl", "application_name",
-                    "connect_timeout", "keepalives_idle", "client_encoding"}
+ROOT = Path(__file__).resolve().parents[2]
+DEPLOYMENT = Deployment(ROOT)
+RAW_TARGET = DEPLOYMENT.postgres_target("pdkp_postgres_raw")
+if RAW_TARGET != DEPLOYMENT.postgres_target("pdkp_postgres_archive"):
+    raise AirflowFailException("PDKP Drive inventory and publication must use the same PostgreSQL database")
+DB_NAMESPACE = postgres_namespace(RAW_TARGET)
+DRIVE_FOLDER = Asset(f"gdrive://pdkp-{DEPLOYMENT.environment}/approved-root")
+RAW_INVENTORY = Asset(f"{DB_NAMESPACE}/pdkp_raw/drive_inventory")
+PUBLICATIONS = Asset(f"{DB_NAMESPACE}/pdkp_archive/drive_publications")
+PAPERLESS = Asset(f"{DEPLOYMENT.paperless_namespace()}/api/documents")
+INVENTORY_OUTPUT = AssetAlias(f"pdkp-{DEPLOYMENT.environment}-drive-inventory")
+ARCHIVE_OUTPUT = AssetAlias(f"pdkp-{DEPLOYMENT.environment}-drive-archive")
 
 
-def access_path(root: Path, identifier: str) -> Path:
-    request = root / "contracts" / "access" / f"{identifier}.yml"
-    return Path(yaml.safe_load(request.read_text())["access"]["mount_path"])
-
-
-def settings(root: Path):
-    profile = Variable.get("pdkp_runtime", default=None, deserialize_json=True)
-    if profile is not None and not isinstance(profile, dict):
-        raise AirflowFailException("PDKP runtime profile must be an object")
-    if profile is None or profile.get("drive_archive_enabled") is not True:
-        raise AirflowSkipException("PDKP archive activation is pending")
-    manifest = yaml.safe_load((root / "project.yml").read_text())
-    if profile.get("environment") != manifest["environment"] or manifest["environment"] != "conformance":
-        raise AirflowFailException("PDKP runtime environment does not match the reviewed conformance bundle")
-
-    state = access_path(root, "pdkp_intake_state")
+def settings():
+    profile, _ = DEPLOYMENT.runtime(Variable.get, "pdkp_intake_activation", "drive_archive_enabled")
+    state = DEPLOYMENT.path("pdkp_intake_state")
     if not state.is_dir():
         raise AirflowFailException("PDKP state volume is unavailable")
-    config = access_path(root, "pdkp_intake_secrets") / "intake.json"
-    try:
-        intake = json.loads(config.read_text())
-    except (OSError, ValueError):
-        raise AirflowFailException("PDKP intake credentials are unavailable") from None
-    if not isinstance(intake, dict) or intake.get("environment") != profile["environment"]:
-        raise AirflowFailException("PDKP intake credentials belong to another environment")
-    python = Path(profile["dlt_python"])
+    proxies = {
+        "oauth": DEPLOYMENT.https_proxy("pdkp_drive_oauth", "oauth2.googleapis.com"),
+        "api": DEPLOYMENT.https_proxy("pdkp_drive_api", "www.googleapis.com"),
+    }
+    intake = DEPLOYMENT.private_json(DEPLOYMENT.path("pdkp_intake_secrets") / "intake.json")
+    intake["drive_proxies"] = proxies
+    python = Path(profile.get("dlt_python", ""))
     if not python.is_absolute() or not python.is_file():
         raise AirflowFailException("PDKP dlt runtime is unavailable")
     return python, state, intake
 
 
 def postgres(connection_id: str) -> tuple[dict, dict]:
-    connection = Connection.get(connection_id)
-    tls = connection.extra_dejson
-    if (not set(tls) <= POSTGRES_OPTIONS
-            or (connection.conn_type, connection.host, connection.port, connection.schema, tls.get("sslmode"))
-            != ("postgres", "postgres", 5432, DATABASE, "verify-full")):
-        raise AirflowFailException("PDKP PostgreSQL Connection does not match the reviewed target")
-    fields = {"host": connection.host, "port": connection.port, "password": connection.password}
-    return ({**fields, "database": connection.schema, "username": connection.login, "query": tls},
-            {**fields, "dbname": connection.schema, "user": connection.login, **tls})
+    connection = DEPLOYMENT.postgres(connection_id, Connection.get)
+    fields = {name: connection[name] for name in ("host", "port", "password")}
+    return connection, {**fields, "dbname": connection["database"], "user": connection["username"], **connection["query"]}
 
 
 def execute(root: Path, python: Path, module: str, payload: dict) -> tuple[int, dict]:
@@ -104,7 +86,7 @@ def execute(root: Path, python: Path, module: str, payload: dict) -> tuple[int, 
                   "retries": 1, "retry_delay": timedelta(minutes=2), "execution_timeout": timedelta(minutes=10)},
     tags=["project:pdkp", "domain:documents", "type:ingestion", "criticality:medium"],
     description="Inventory and archive the configured Drive tree in the approved Paperless instance.",
-    doc_md="""Conformance bundle. The manager must verify the runtime, connections, egress,
+    doc_md="""The manager must verify the runtime, connections, egress,
     pool, state and credential volumes before activation. Paperless tasks already
     submitted are reconciled on the next run. Receipts and committed inventory
     are the only data emitted as updates. Document contents and credentials are
@@ -114,14 +96,13 @@ def execute(root: Path, python: Path, module: str, payload: dict) -> tuple[int, 
 def drive_archive():
     @task(inlets=[DRIVE_FOLDER], outlets=[INVENTORY_OUTPUT], do_xcom_push=False)
     def inventory(*, outlet_events):
-        root = Path(__file__).resolve().parents[2]
-        python, state, intake = settings(root)
+        python, state, intake = settings()
         working_dir = state / "inventory"
         working_dir.mkdir(mode=0o700, exist_ok=True)
         credentials, _ = postgres("pdkp_postgres_raw")
-        result, report = execute(root, python, "pipelines.drive_inventory", {
+        result, report = execute(ROOT, python, "pipelines.drive_inventory", {
             "folder_id": intake["drive"]["folder_id"], "oauth": intake["drive"]["oauth"],
-            "credentials": credentials, "state_dir": str(working_dir),
+            "credentials": credentials, "state_dir": str(working_dir), "proxies": intake["drive_proxies"],
         })
         load_ids = report.get("load_ids")
         if result or not isinstance(load_ids, list) or type(report.get("inventory_loaded")) is not bool:
@@ -132,20 +113,16 @@ def drive_archive():
 
     @task(inlets=[DRIVE_FOLDER, RAW_INVENTORY], outlets=[ARCHIVE_OUTPUT], do_xcom_push=False)
     def publish(*, outlet_events):
-        root = Path(__file__).resolve().parents[2]
-        python, state, intake = settings(root)
+        python, state, intake = settings()
         staging = state / "staging"
         staging.mkdir(mode=0o700, exist_ok=True)
         _, credentials = postgres("pdkp_postgres_archive")
         config = intake["archive"]
-        endpoint = urlsplit(config["paperless"]["base"])
-        if (endpoint.scheme, endpoint.netloc, endpoint.path.rstrip("/"), endpoint.query, endpoint.fragment) != (
-            "http", "pdkp-paperless-conformance:8000", "", "", ""
-        ):
-            raise AirflowFailException("PDKP Paperless endpoint does not match the reviewed target")
-        result, report = execute(root, python, "pdkp_intake.publish_drive", {
+        reader = DEPLOYMENT.verify_paperless(config["paperless"])
+        result, report = execute(ROOT, python, "pdkp_intake.publish_drive", {
             "folder_id": intake["drive"]["folder_id"], "oauth": intake["drive"]["oauth"],
-            "database": credentials, "paperless": config["paperless"], "policy": config["policy"],
+            "proxies": intake["drive_proxies"],
+            "database": credentials, "paperless": reader, "policy": config["policy"],
             "staging_dir": str(staging), "max_bytes": config["max_bytes"],
         })
         fields = ("archived", "same_content", "submitted", "pending", "restricted", "unsupported",

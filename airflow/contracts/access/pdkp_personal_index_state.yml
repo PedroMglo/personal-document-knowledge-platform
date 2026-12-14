@@ -1,0 +1,14 @@
+contract_version: 1
+access:
+  id: pdkp_personal_index_state
+  type: volume
+  host: null
+  port: null
+  protocol: null
+  volume: pdkp_personal_index_state
+  mount_path: /opt/airflow/project-state/pdkp/personal_index
+  mode: rw
+request:
+  project_id: pdkp
+  required_by: [pdkp.personal.index_paperless]
+  justification: Guardar pacotes dlt pendentes, referências privadas da execução e artefactos dbt do domínio personal no ambiente do worker.

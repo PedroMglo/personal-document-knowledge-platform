@@ -11,6 +11,8 @@ COPY vendor/pif-sdk /app/vendor/pif-sdk
 RUN python -m venv /opt/knowledge-venv && \
     /opt/knowledge-venv/bin/pip install --no-cache-dir --require-hashes -r /app/deploy/requirements.runtime.txt
 COPY src /app/src
+COPY airflow/scripts/pdkp_paperless /app/src/pdkp_paperless
+COPY airflow/scripts/pdkp_ai /app/src/pdkp_ai
 COPY db /app/db
 COPY web /app/web
 COPY contracts /app/contracts

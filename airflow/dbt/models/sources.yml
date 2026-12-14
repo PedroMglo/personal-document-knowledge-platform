@@ -1,0 +1,15 @@
+version: 2
+sources:
+  - name: paperless_raw
+    schema: pdkp_raw
+    tables:
+      - name: paperless_sources
+      - name: paperless_scans
+      - name: dlt_loads
+        identifier: _dlt_loads
+  - name: paperless_index_raw
+    schema: pdkp_index_raw
+    tables:
+      - name: paperless_index_candidates
+      - name: dlt_loads
+        identifier: _dlt_loads

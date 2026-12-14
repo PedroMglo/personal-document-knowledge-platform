@@ -1,16 +1,28 @@
 contract_version: '1.0'
 project_id: pdkp
 name: Personal Document & Knowledge Platform
-description: Recolha documental do Drive e arquivo Paperless, com inventário e recibos em PostgreSQL.
+description: Recolha Drive, arquivo Paperless, reconciliação e indexação documental por domínio em PostgreSQL.
 ownership:
   owner: PedroMglo
   repository: PedroMglo/personal-document-knowledge-platform
-components: [airflow, dlt, openlineage]
-environment: conformance
+components: [airflow, dlt, dbt, openlineage]
+environment: null
 criticality: medium
 resources:
   runtime: pdkp-py312-v1
-  connections: [pdkp_postgres_raw, pdkp_postgres_archive]
-  pools: [pdkp_intake]
-  state_mib: 256
+  connections:
+    - pdkp_postgres_raw
+    - pdkp_postgres_archive
+    - pdkp_home_inventory
+    - pdkp_home_dbt
+    - pdkp_home_index_writer
+    - pdkp_home_activate
+    - pdkp_home_index_control
+    - pdkp_personal_inventory
+    - pdkp_personal_dbt
+    - pdkp_personal_index_writer
+    - pdkp_personal_activate
+    - pdkp_personal_index_control
+  pools: [pdkp_intake, pdkp_home_reconcile, pdkp_personal_reconcile, pdkp_home_index, pdkp_personal_index]
+  state_mib: 2048
   artifact_retention_days: 14

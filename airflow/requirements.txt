@@ -1,2 +1,4 @@
-dlt[postgres]==1.33.0
+dlt[postgres]==1.33.0+platform.simplejson.1
+jsonschema==4.26.0
 openlineage-python==1.55.0
+pypdf==6.21.4

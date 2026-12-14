@@ -2,7 +2,7 @@ contract_version: 1
 access:
   id: pdkp_paperless_api
   type: network
-  host: pdkp-paperless-conformance
+  host: pdkp-paperless-api
   port: 8000
   protocol: tcp
   volume: null
@@ -10,5 +10,5 @@ access:
   mode: null
 request:
   project_id: pdkp
-  required_by: [pdkp.documents.drive_archive]
-  justification: Publicar e reconciliar documentos apenas no Paperless descartável de conformidade, na rede local privada, com a identidade publicadora mínima.
+  required_by: [pdkp.documents.drive_archive, pdkp.home.reconcile_paperless, pdkp.personal.reconcile_paperless, pdkp.home.index_paperless, pdkp.personal.index_paperless]
+  justification: Publicar e reconciliar documentos na instância Paperless da rede privada deste ambiente. A publicação usa uma identidade dedicada e cada domínio usa um leitor próprio.

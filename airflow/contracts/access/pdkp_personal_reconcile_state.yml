@@ -1,0 +1,14 @@
+contract_version: 1
+access:
+  id: pdkp_personal_reconcile_state
+  type: volume
+  host: null
+  port: null
+  protocol: null
+  volume: pdkp_personal_reconcile_state
+  mount_path: /opt/airflow/project-state/pdkp/personal_state
+  mode: rw
+request:
+  project_id: pdkp
+  required_by: [pdkp.personal.reconcile_paperless]
+  justification: Guardar estado incremental dlt e artefactos dbt de personal em volume próprio deste ambiente.

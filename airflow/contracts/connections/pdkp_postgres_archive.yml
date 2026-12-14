@@ -3,10 +3,10 @@ connection:
   conn_id: pdkp_postgres_archive
   conn_type: postgres
   description: Ler inventário e reconciliar publicações Paperless na base de conformidade.
-  host: postgres
-  port: 5432
-  schema: pdkp_airflow_conformance
-  login: pdkp_conformance_archive
+  host: null
+  port: null
+  schema: null
+  login: null
   password: null
   extra:
     sslmode: verify-full

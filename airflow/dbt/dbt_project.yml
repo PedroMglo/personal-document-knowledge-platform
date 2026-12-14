@@ -1,0 +1,9 @@
+name: pdkp
+version: '1.0'
+config-version: 2
+profile: pdkp
+model-paths: [models]
+test-paths: [tests]
+models:
+  pdkp:
+    +materialized: view

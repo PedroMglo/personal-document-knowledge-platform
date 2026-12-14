@@ -1,0 +1,14 @@
+contract_version: 1
+access:
+  id: pdkp_home_reconcile_state
+  type: volume
+  host: null
+  port: null
+  protocol: null
+  volume: pdkp_home_reconcile_state
+  mount_path: /opt/airflow/project-state/pdkp/home_state
+  mode: rw
+request:
+  project_id: pdkp
+  required_by: [pdkp.home.reconcile_paperless]
+  justification: Guardar estado incremental dlt e artefactos dbt de home em volume próprio deste ambiente.

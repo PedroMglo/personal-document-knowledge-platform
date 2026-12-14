@@ -47,6 +47,7 @@ class ReviewRequest(Strict):
     decision: str
     asset_id: UUID | None = None
     resolve_conflict: bool = False
+    index_batch_id: UUID | None = None
 
 
 class Hint(Strict):
@@ -232,9 +233,14 @@ def create_app(registry: Registry | None = None) -> FastAPI:
 
         d = s.domain(domain, "review")
         review_hook = getattr(adapter(d.adapter), "review_proposal", None)
+        options = body.model_dump(exclude={"index_batch_id"})
+        if body.index_batch_id is not None:
+            if d.adapter != "generic":
+                raise ValueError("This review does not accept a generic index generation")
+            options["index_batch_id"] = body.index_batch_id
         if callable(review_hook):
-            return review_hook(s, d, proposal_id, **body.model_dump())
-        return home.review(s, domain, proposal_id, **body.model_dump())
+            return review_hook(s, d, proposal_id, **options)
+        return home.review(s, domain, proposal_id, **options)
 
     @app.get("/v1/domains/{domain}/facts")
     def documentary_facts(

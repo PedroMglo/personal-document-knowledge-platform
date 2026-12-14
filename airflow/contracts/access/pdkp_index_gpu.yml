@@ -1,0 +1,14 @@
+contract_version: 1
+access:
+  id: pdkp_index_gpu
+  type: volume
+  host: null
+  port: null
+  protocol: null
+  volume: pdkp_index_gpu
+  mount_path: /opt/airflow/project-state/pdkp/inference
+  mode: ro
+request:
+  project_id: pdkp
+  required_by: [pdkp.home.index_paperless, pdkp.personal.index_paperless]
+  justification: Montar o volume do socket do relay do ambiente em modo só de leitura no worker autorizado. O cliente e o relay verificam os UIDs estabelecidos na autorização.

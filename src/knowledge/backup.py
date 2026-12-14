@@ -69,9 +69,9 @@ def decrypt(source: Path, target: Path, key: bytes):
         dst.write(dec.finalize())  # Authenticates before any extraction/restore.
 
 
-def pg_environment(dsn):
+def pg_environment(dsn, *, isolated=False):
     params = conninfo_to_dict(dsn)
-    env = os.environ.copy()
+    env = {name: value for name, value in os.environ.items() if not isolated or not name.startswith("PG")}
     for key, name in {
         "host": "PGHOST",
         "hostaddr": "PGHOSTADDR",
@@ -83,6 +83,8 @@ def pg_environment(dsn):
         "sslrootcert": "PGSSLROOTCERT",
         "sslcert": "PGSSLCERT",
         "sslkey": "PGSSLKEY",
+        "connect_timeout": "PGCONNECT_TIMEOUT",
+        "application_name": "PGAPPNAME",
     }.items():
         if key in params:
             env[name] = params[key]
@@ -97,6 +99,7 @@ def snapshot(
     *,
     quiesced: bool,
     pg_container: str | None = None,
+    preserve_privileges: bool = False,
 ):
     if not quiesced:
         raise ValueError("Stop Paperless, indexers and Knowledge API writes before snapshot")
@@ -108,8 +111,9 @@ def snapshot(
             raise ValueError("Snapshot output cannot be inside a source directory")
     with tempfile.TemporaryDirectory(prefix=".snapshot-", dir=output) as temporary:
         root = Path(temporary)
+        privileges = [] if preserve_privileges else ["--no-owner", "--no-acl"]
         for name, dsn in databases.items():
-            command = ["pg_dump", "--format=custom", "--no-owner", "--no-acl"]
+            command = ["pg_dump", "--format=custom", *privileges]
             if pg_container:
                 command = [
                     "docker",
@@ -121,13 +125,12 @@ def snapshot(
                     "-d",
                     name,
                     "--format=custom",
-                    "--no-owner",
-                    "--no-acl",
+                    *privileges,
                 ]
             with (root / f"{name}.dump").open("wb") as stream:
                 subprocess.run(
                     command,
-                    env=pg_environment(dsn),
+                    env=pg_environment(dsn, isolated=preserve_privileges),
                     stdout=stream,
                     stderr=subprocess.PIPE,
                     check=True,
@@ -137,11 +140,13 @@ def snapshot(
             if not path.exists() or path.is_symlink():
                 raise ValueError(f"Missing/unsafe required backup path: {name}")
             if path.is_dir():
-                if any(p.is_symlink() for p in path.rglob("*")):
-                    raise ValueError("Backup paths must not contain symbolic links")
+                if any(p.is_symlink() or not (p.is_file() or p.is_dir()) for p in path.rglob("*")):
+                    raise ValueError("Backup directories require regular files and directories")
                 shutil.copytree(path, root / name)
-            else:
+            elif path.is_file():
                 shutil.copy2(path, root / name)
+            else:
+                raise ValueError(f"Backup member is not a regular file or directory: {name}")
         manifest = {str(p.relative_to(root)): file_digest(p) for p in root.rglob("*") if p.is_file()}
         (root / "manifest.json").write_text(json.dumps({"version": 1, "files": manifest}, indent=2))
         archive = root / "snapshot.tar"
@@ -150,8 +155,22 @@ def snapshot(
             for member in members:
                 tar.add(member, arcname=member.name)
         target = output / ("pdkp-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + ".enc")
-        encrypt(archive, target, key_bytes(key_path))
+        encrypted = root / "snapshot.enc"
+        encrypt(archive, encrypted, key_bytes(key_path))
+        publish_file(encrypted, target)
     return target
+
+
+def publish_file(source: Path, target: Path):
+    """Publish a durable file on the same filesystem without overwriting a receipt."""
+    with source.open("rb") as stream:
+        os.fsync(stream.fileno())
+    os.link(source, target)
+    directory = os.open(target.parent, os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
 
 
 def unpack(archive: Path, key_path: Path, destination: Path):
@@ -162,19 +181,24 @@ def unpack(archive: Path, key_path: Path, destination: Path):
         tar_path = Path(temp) / "snapshot.tar"
         decrypt(archive, tar_path, key_bytes(key_path))
         stage = Path(temp) / "verified"
-        stage.mkdir()
+        stage.mkdir(mode=0o700)
         with tarfile.open(tar_path) as tar:
+            seen = set()
             for member in tar.getmembers():
                 if member.issym() or member.islnk() or not (member.isfile() or member.isdir()):
                     raise ValueError("Unsafe archive member")
-                if not (stage / member.name).resolve().is_relative_to(stage.resolve()):
+                path = (stage / member.name).resolve()
+                if not path.is_relative_to(stage.resolve()) or path == stage:
                     raise ValueError("Archive traversal rejected")
+                if path in seen:
+                    raise ValueError("Duplicate archive member")
+                seen.add(path)
             tar.extractall(stage, filter="data")
         manifest = json.loads((stage / "manifest.json").read_text())
         actual = {
             str(p.relative_to(stage)): file_digest(p)
             for p in stage.rglob("*")
-            if p.is_file() and p.name != "manifest.json"
+            if p.is_file() and p != stage / "manifest.json"
         }
         if manifest["version"] != 1 or actual != manifest["files"]:
             raise ValueError("Backup integrity mismatch")
@@ -189,13 +213,14 @@ def copy_offsite(archive: Path, destination: Path):
         raise ValueError("Offsite copy requires a separate mounted filesystem")
     target = destination / archive.name
     if target.exists():
-        raise ValueError("Offsite target already exists")
-    temporary = destination / ("." + archive.name + ".partial")
-    shutil.copy2(archive, temporary)
-    if file_digest(archive) != file_digest(temporary):
-        temporary.unlink()
-        raise ValueError("Offsite copy failed checksum verification")
-    temporary.rename(target)
+        raise FileExistsError("Offsite target already exists")
+    with tempfile.TemporaryDirectory(prefix=".copy-", dir=destination) as directory:
+        temporary = Path(directory) / archive.name
+        shutil.copyfile(archive, temporary)
+        temporary.chmod(0o600)
+        if file_digest(archive) != file_digest(temporary):
+            raise ValueError("Offsite copy failed checksum verification")
+        publish_file(temporary, target)
     return target
 
 
@@ -219,7 +244,33 @@ def restore_new_databases(directory: Path, admin_dsn: str, prefix="restore_"):
     names = {path: prefix + path.stem for path in dumps}
     if any(not re.fullmatch(r"restore_[a-z0-9_]{1,54}", name) for name in names.values()):
         raise ValueError("Unsafe restore target")
+    return restore_database_set(names, admin_dsn)
+
+
+def restore_database_set(names: dict[Path, str], admin_dsn: str, *, target_cluster: str | None = None,
+                         preserve_privileges: bool = False):
+    """Restore verified archives into fresh databases with optional cluster pinning."""
+    if not names or len(set(names.values())) != len(names) or any(
+        not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", name) for name in names.values()
+    ):
+        raise ValueError("Unsafe restore database set")
+    if preserve_privileges and target_cluster is None:
+        raise ValueError("Restoring database ownership and grants requires an approved isolated cluster")
+    params = conninfo_to_dict(admin_dsn)
+    if preserve_privileges:
+        for path, name in names.items():
+            listing = subprocess.run(["pg_restore", "--list", str(path)], check=True, capture_output=True,
+                                     text=True, timeout=60, env={**os.environ, "LC_ALL": "C"})
+            archived = re.findall(r"^;\s+dbname:\s+([^\n]+)$", listing.stdout, flags=re.MULTILINE)
+            if archived != [name]:
+                raise ValueError("The archived database name does not match the verified recovery receipt")
     with psycopg.connect(admin_dsn, autocommit=True) as conn:
+        if target_cluster is not None:
+            actual = conn.execute("SELECT system_identifier::text FROM pg_catalog.pg_control_system()").fetchone()[0]
+            if actual != target_cluster:
+                raise ValueError("Restore target is not the authorized PostgreSQL cluster")
+            if conn.info.hostaddr:
+                params["hostaddr"] = conn.info.hostaddr
         existing = {
             r[0]
             for r in conn.execute(
@@ -228,15 +279,17 @@ def restore_new_databases(directory: Path, admin_dsn: str, prefix="restore_"):
         }
         if existing:
             raise ValueError("Restore requires entirely NEW database names")
-        for name in names.values():
-            conn.execute(sql.SQL("CREATE DATABASE {} TEMPLATE template0").format(sql.Identifier(name)))
-            conn.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(sql.Identifier(name)))
+        if not preserve_privileges:
+            for name in names.values():
+                conn.execute(sql.SQL("CREATE DATABASE {} TEMPLATE template0").format(sql.Identifier(name)))
+                conn.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(sql.Identifier(name)))
+    options = ["--create"] if preserve_privileges else ["--no-owner", "--no-acl"]
     for path, name in names.items():
-        params = conninfo_to_dict(admin_dsn)
-        params["dbname"] = name
-        env = pg_environment(psycopg.conninfo.make_conninfo(**params))
+        database = params["dbname"] if preserve_privileges else name
+        env = pg_environment(psycopg.conninfo.make_conninfo(**{**params, "dbname": database}),
+                             isolated=target_cluster is not None)
         subprocess.run(
-            ["pg_restore", "--exit-on-error", "--no-owner", "--no-acl", "-d", name, str(path)],
+            ["pg_restore", "--exit-on-error", *options, "-d", database, str(path)],
             env=env,
             check=True,
             stdout=subprocess.PIPE,

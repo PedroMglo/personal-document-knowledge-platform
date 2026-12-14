@@ -9,5 +9,6 @@ RUN python -c 'import pwd,grp; assert not any(p.pw_uid == 1000 for p in pwd.getp
 COPY --from=libraries /usr/lib/x86_64-linux-gnu/libgomp.so.1.0.0 /opt/inference-libs/libgomp.so.1
 ENV LD_LIBRARY_PATH=/opt/inference-libs
 COPY src /app/src
+COPY airflow/scripts/pdkp_ai /app/src/pdkp_ai
 HEALTHCHECK NONE
 USER 1000:1000

@@ -1,0 +1,22 @@
+contract_version: 1
+connection:
+  conn_id: pdkp_home_activate
+  conn_type: postgres
+  description: Ler a validação dbt e publicar ou retirar a geração do índice apenas na base deste domínio, preservando o histórico.
+  host: null
+  port: null
+  schema: null
+  login: null
+  password: null
+  extra:
+    sslmode: verify-full
+    sslrootcert: /run/project-secrets/ca.crt
+    sslcert: /run/project-secrets/pdkp_home_activate.crt
+    sslkey: /run/project-secrets/pdkp_home_activate.key
+    connect_timeout: 5
+credentials:
+  secret_ref: pdkp_home_activate
+request:
+  project_id: pdkp
+  required_by: [pdkp.home.index_paperless]
+  justification: Ler a validação dbt, publicar ou retirar a geração do índice e vincular revisões comprovadamente equivalentes apenas na base home. A publicação lê o histórico neutro e executa carry_documentary_reviews com privilégios do chamador.

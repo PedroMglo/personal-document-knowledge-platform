@@ -1,0 +1,22 @@
+contract_version: 1
+connection:
+  conn_id: pdkp_home_index_control
+  conn_type: postgres
+  description: Ler a política e os ponteiros do catálogo e operar os marcadores e auditoria apenas para home, com políticas PostgreSQL por domínio.
+  host: null
+  port: null
+  schema: null
+  login: null
+  password: null
+  extra:
+    sslmode: verify-full
+    sslrootcert: /run/project-secrets/ca.crt
+    sslcert: /run/project-secrets/pdkp_home_index_control.crt
+    sslkey: /run/project-secrets/pdkp_home_index_control.key
+    connect_timeout: 5
+credentials:
+  secret_ref: pdkp_home_index_control
+request:
+  project_id: pdkp
+  required_by: [pdkp.home.index_paperless]
+  justification: Ler a política e os ponteiros do catálogo e operar os marcadores e auditoria apenas para home, com políticas PostgreSQL por domínio.

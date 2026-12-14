@@ -42,7 +42,7 @@ def set_route(registry, domain, doc_id, state, fingerprint=None, metadata=None):
             "INSERT INTO document_routes(domain_id,paperless_id,state,fingerprint,metadata_revision) "
             "VALUES(%s,%s,%s,%s,%s) ON CONFLICT(domain_id,paperless_id) DO UPDATE SET "
             "state=excluded.state,fingerprint=excluded.fingerprint,"
-            "metadata_revision=excluded.metadata_revision,checked_at=now()",
+            "metadata_revision=excluded.metadata_revision,index_batch_id=NULL,checked_at=now()",
             (domain.id, doc_id, state, fingerprint, metadata),
         )
         if state == "revoked":
