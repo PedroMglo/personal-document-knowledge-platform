@@ -1,0 +1,176 @@
+"""Bounded Drive inventory and the dlt resource that tracks observed revisions."""
+
+import json
+import re
+from urllib.error import URLError
+from urllib.parse import urlencode
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+FOLDER = "application/vnd.google-apps.folder"
+SHORTCUT = "application/vnd.google-apps.shortcut"
+DRIVE_READONLY = "https://www.googleapis.com/auth/drive.readonly"
+GOOGLE_ID = re.compile(r"[A-Za-z0-9_-]+")
+SHA256 = re.compile(r"[A-Fa-f0-9]{64}")
+FILE_FIELDS = "id,mimeType,parents,trashed,version,sha256Checksum,capabilities(canDownload)"
+
+
+class DriveInventoryError(RuntimeError):
+    pass
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+class DriveAPI:
+    """Use an owner-approved OAuth refresh credential supplied at task runtime."""
+
+    def __init__(self, client_id: str, client_secret: str, refresh_token: str):
+        self._opener = build_opener(ProxyHandler({}), NoRedirect())
+        if not all((client_id, client_secret, refresh_token)):
+            raise DriveInventoryError("Missing Drive OAuth credentials")
+        form = urlencode({
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "refresh_token": refresh_token,
+            "grant_type": "refresh_token",
+        })
+        token = self._request(Request("https://oauth2.googleapis.com/token", data=form.encode()))
+        scope = token.get("scope")
+        access_token = token.get("access_token")
+        token_type = token.get("token_type")
+        if (not isinstance(scope, str) or set(scope.split()) != {DRIVE_READONLY}
+                or not isinstance(token_type, str) or token_type.lower() != "bearer"
+                or not isinstance(access_token, str) or not access_token):
+            raise DriveInventoryError("Drive OAuth did not return a scoped read-only bearer token")
+        self._access_token = access_token
+
+    def _request(self, request: Request) -> dict:
+        try:
+            with self._opener.open(request, timeout=20) as response:
+                body = json.load(response)
+        except (URLError, OSError, ValueError):
+            raise DriveInventoryError("Google API request failed") from None
+        if not isinstance(body, dict):
+            raise DriveInventoryError("Google API response is not an object")
+        return body
+
+    def get(self, path: str, params: dict) -> dict:
+        request = Request(
+            f"https://www.googleapis.com/drive/v3/{path}?{urlencode(params)}",
+            headers={"Authorization": f"Bearer {self._access_token}"},
+        )
+        return self._request(request)
+
+
+def google_id(value: object) -> str:
+    if not isinstance(value, str) or not GOOGLE_ID.fullmatch(value) or value == "root":
+        raise DriveInventoryError("Invalid Drive resource identifier")
+    return value
+
+
+def children(get, folder_id: str, drive_id: str | None):
+    params = {
+        "q": f"'{folder_id}' in parents and trashed = false",
+        "fields": f"nextPageToken,incompleteSearch,files({FILE_FIELDS})",
+        "pageSize": 100,
+        "spaces": "drive",
+        "supportsAllDrives": "true",
+        "includeItemsFromAllDrives": "true",
+        "corpora": "drive" if drive_id else "user",
+    }
+    if drive_id:
+        params["driveId"] = drive_id
+    visited_tokens = set()
+    while True:
+        page = get("files", params)
+        items = page.get("files")
+        if page.get("incompleteSearch", False) is not False or not isinstance(items, list):
+            raise DriveInventoryError("Incomplete Drive listing")
+        yield from items
+        token = page.get("nextPageToken")
+        if token is None:
+            return
+        if not isinstance(token, str) or not token or token in visited_tokens:
+            raise DriveInventoryError("Invalid Drive pagination token")
+        visited_tokens.add(token)
+        params["pageToken"] = token
+
+
+def observe_folder(get, folder_id: str) -> dict[str, dict]:
+    """Read only the configured tree. Complete every page before producing output."""
+    folder_id = google_id(folder_id)
+    root = get(f"files/{folder_id}", {
+        "fields": "id,mimeType,trashed,driveId",
+        "supportsAllDrives": "true",
+    })
+    if root.get("id") != folder_id or root.get("mimeType") != FOLDER or root.get("trashed") is not False:
+        raise DriveInventoryError("Configured Drive folder is unavailable")
+    drive_id = google_id(root["driveId"]) if "driveId" in root else None
+    pending = [folder_id]
+    seen = {folder_id}
+    files = {}
+    while pending:
+        parent = pending.pop()
+        for item in children(get, parent, drive_id):
+            if not isinstance(item, dict) or item.get("parents") != [parent] or item.get("trashed") is not False:
+                raise DriveInventoryError("Drive returned a child outside the requested folder")
+            file_id = google_id(item.get("id"))
+            if file_id in seen:
+                raise DriveInventoryError("Drive inventory returned a resource twice")
+            seen.add(file_id)
+            mime_type = item.get("mimeType")
+            if mime_type == FOLDER:
+                pending.append(file_id)
+            elif mime_type != SHORTCUT:
+                files[file_id] = file_observation(item)
+    return files
+
+
+def file_observation(item: dict) -> dict:
+    version = item.get("version")
+    mime_type = item.get("mimeType")
+    checksum = item.get("sha256Checksum")
+    capabilities = item.get("capabilities", {})
+    if (not isinstance(version, str) or not re.fullmatch(r"[0-9]+", version)
+            or not isinstance(mime_type, str) or not mime_type
+            or (checksum is not None and (not isinstance(checksum, str) or not SHA256.fullmatch(checksum)))
+            or not isinstance(capabilities, dict)
+            or ("canDownload" in capabilities and type(capabilities["canDownload"]) is not bool)):
+        raise DriveInventoryError("Drive returned invalid file revision metadata")
+    return {
+        "drive_version": version,
+        "mime_type": mime_type,
+        "source_sha256": checksum.lower() if checksum else None,
+        "download_allowed": capabilities.get("canDownload"),
+    }
+
+
+def drive_inventory(get, folder_id: str):
+    import dlt
+
+    @dlt.resource(
+        name="drive_inventory",
+        primary_key="file_id",
+        write_disposition="merge",
+        columns={
+            "source_sha256": {"data_type": "text"},
+            "download_allowed": {"data_type": "bool"},
+        },
+    )
+    def inventory():
+        state = dlt.current.resource_state()
+        if state.get("folder_id", folder_id) != folder_id:
+            raise DriveInventoryError("The Drive inventory is bound to another folder")
+        previous = state.get("files", {})
+        observed = observe_folder(get, folder_id)
+        for file_id, metadata in observed.items():
+            if previous.get(file_id) != metadata:
+                yield {"file_id": file_id, "visibility": "observed", **metadata}
+        for file_id in sorted(previous.keys() - observed.keys()):
+            # A listing is not a deletion or a verified ACL revocation.
+            yield {"file_id": file_id, "visibility": "unobserved", **previous[file_id]}
+        state.update(folder_id=folder_id, files=observed)
+
+    return inventory
