@@ -1,0 +1,6 @@
+dlt/**
+dbt/**
+scripts/**
+tests/**
+docs/**
+contracts/**

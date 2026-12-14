@@ -1,0 +1,22 @@
+contract_version: 1
+connection:
+  conn_id: pdkp_postgres_archive
+  conn_type: postgres
+  description: Ler inventário e reconciliar publicações Paperless na base de conformidade.
+  host: postgres
+  port: 5432
+  schema: pdkp_airflow_conformance
+  login: pdkp_conformance_archive
+  password: null
+  extra:
+    sslmode: verify-full
+    sslrootcert: /run/project-secrets/ca.crt
+    sslcert: /run/project-secrets/pdkp_postgres_archive.crt
+    sslkey: /run/project-secrets/pdkp_postgres_archive.key
+    connect_timeout: 5
+credentials:
+  secret_ref: pdkp_postgres_archive
+request:
+  project_id: pdkp
+  required_by: [pdkp.documents.drive_archive]
+  justification: Ler o inventário dlt e guardar intenções e recibos em pdkp_archive.drive_publications. O publicador não é owner e não tem privilégios de DDL, eliminação ou escrita na origem raw.

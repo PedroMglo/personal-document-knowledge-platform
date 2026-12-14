@@ -1,0 +1,13 @@
+contract_version: 1
+resource:
+  id: pdkp_intake
+  cpu: null
+  memory_mb: null
+  gpu_count: null
+  pool: pdkp_intake
+  pool_slots: 1
+  max_concurrent_tasks: 1
+request:
+  project_id: pdkp
+  required_by: [pdkp.documents.drive_archive]
+  justification: Serializar cargas dlt e publicações para a mesma pasta e o mesmo arquivo, incluindo reexecuções e reconciliação de recibos.

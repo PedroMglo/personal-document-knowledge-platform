@@ -1,0 +1,14 @@
+contract_version: 1
+access:
+  id: pdkp_drive_oauth
+  type: network
+  host: oauth2.googleapis.com
+  port: 443
+  protocol: tcp
+  volume: null
+  mount_path: null
+  mode: null
+request:
+  project_id: pdkp
+  required_by: [pdkp.documents.drive_archive]
+  justification: Renovar o token de leitura do Drive da conta de conformidade através do endpoint OAuth oficial. A credencial fica no volume privado aprovado do worker.

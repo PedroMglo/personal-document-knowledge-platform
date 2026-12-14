@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import psycopg2
 from dlt.pipeline.exceptions import PipelineStepFailed
-from pipelines.drive_inventory import load_drive_inventory
+from pipelines.drive_inventory import inventory_loaded, load_drive_inventory
 from sources.pdkp_drive import FOLDER
 
 
@@ -46,9 +46,13 @@ class DriveInventoryPostgresTest(unittest.TestCase):
 
         with patch("pipelines.drive_inventory.DriveAPI") as drive:
             drive.return_value.get = get
-            self.assertTrue(run().loads_ids)
+            initial = run()
+            self.assertTrue(initial.loads_ids)
+            self.assertTrue(inventory_loaded(initial))
             self.assertEqual(inventory(), [("fixture-file", "observed", "1")])
-            self.assertFalse(run().loads_ids)
+            unchanged = run()
+            self.assertFalse(unchanged.loads_ids)
+            self.assertFalse(inventory_loaded(unchanged))
 
             rows[0]["version"] = "2"
             incomplete = True

@@ -27,6 +27,15 @@ def load_drive_inventory(*, folder_id: str, oauth: dict, credentials: dict, stat
     return result
 
 
+def inventory_loaded(result):
+    return any(
+        output.get("physical_dataset_name") == "pdkp_raw" and "drive_inventory" in output.get("tables", ())
+        for metrics in result.metrics.values()
+        for metric in metrics
+        for output in metric.get("outputs", ())
+    )
+
+
 if __name__ == "__main__":
     logging.getLogger("dlt").setLevel(logging.CRITICAL)
     try:
@@ -34,4 +43,4 @@ if __name__ == "__main__":
     except Exception as error:
         print(f"Drive inventory failed ({type(error).__name__})", file=sys.stderr)
         sys.exit(1)
-    print(json.dumps({"load_ids": result.loads_ids}))
+    print(json.dumps({"load_ids": result.loads_ids, "inventory_loaded": inventory_loaded(result)}))

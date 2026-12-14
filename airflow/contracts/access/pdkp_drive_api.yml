@@ -1,0 +1,14 @@
+contract_version: 1
+access:
+  id: pdkp_drive_api
+  type: network
+  host: www.googleapis.com
+  port: 443
+  protocol: tcp
+  volume: null
+  mount_path: null
+  mode: null
+request:
+  project_id: pdkp
+  required_by: [pdkp.documents.drive_archive]
+  justification: Consultar apenas a árvore de ensaio aprovada pela API Google Drive e descarregar ou exportar revisões autorizadas, com conta de leitura dedicada e sem âmbito de escrita.

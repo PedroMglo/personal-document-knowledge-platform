@@ -18,6 +18,9 @@ SKIP = {"__pycache__", ".pytest_cache", ".ruff_cache", "build", "dist", "node_mo
 SUFFIXES = {".py", ".sql", ".yaml", ".yml", ".json", ".md", ".toml", ".js", ".css", ".html", ".txt", ".whl", ".svg", ".png", ".dot", ".mmd", ".service", ".timer"}
 BUILD_FILES = {
     ".github/CODEOWNERS", ".githooks/pre-commit", ".githooks/pre-push",
+    "airflow/.airflowignore", "airflow/requirements.lock",
+    "airflow/dags/maintenance/.gitkeep", "airflow/dags/monitoring/.gitkeep",
+    "airflow/dags/transformation/.gitkeep",
     "deploy/Containerfile.knowledge", "deploy/Containerfile.paperless-pt",
     "deploy/Containerfile.knowledge-sources",
     "deploy/Containerfile.inference",

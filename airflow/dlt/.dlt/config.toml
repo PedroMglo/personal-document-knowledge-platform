@@ -1,0 +1,9 @@
+dataset_name = "pdkp_raw"
+restore_from_destination = true
+
+[runtime]
+dlthub_telemetry = false
+log_level = "WARNING"
+
+[load]
+workers = 1

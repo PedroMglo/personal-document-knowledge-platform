@@ -1,0 +1,14 @@
+contract_version: 1
+access:
+  id: pdkp_intake_state
+  type: volume
+  host: null
+  port: null
+  protocol: null
+  volume: airflow-management_pdkp_conformance_state
+  mount_path: /opt/airflow/project-state/pdkp/conformance/state
+  mode: rw
+request:
+  project_id: pdkp
+  required_by: [pdkp.documents.drive_archive]
+  justification: Manter o diretório de trabalho incremental e a preparação temporária privada de ficheiros, isolados de produção. O PostgreSQL conserva checkpoints e recibos confirmados.
