@@ -7,8 +7,10 @@ import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from airflow.providers.openlineage.api import emit_dataset_lineage
 from airflow.sdk import Asset, AssetAlias, Connection, Variable, dag, task
 from airflow.sdk.exceptions import AirflowFailException
+from openlineage.client.event_v2 import Dataset
 from pdkp_airflow.deployment import Deployment, postgres_namespace
 from resource_gate import assert_resources_ready
 
@@ -21,10 +23,14 @@ RAW_TARGET = DEPLOYMENT.postgres_target("pdkp_postgres_raw")
 if RAW_TARGET != DEPLOYMENT.postgres_target("pdkp_postgres_archive"):
     raise AirflowFailException("PDKP Drive inventory and publication must use the same PostgreSQL database")
 DB_NAMESPACE = postgres_namespace(RAW_TARGET)
-DRIVE_FOLDER = Asset(f"gdrive://pdkp-{DEPLOYMENT.environment}/approved-root")
+DRIVE_NAMESPACE = f"gdrive://pdkp-{DEPLOYMENT.environment}"
+PAPERLESS_NAMESPACE = DEPLOYMENT.paperless_namespace()
+DRIVE_FOLDER = Asset(f"{DRIVE_NAMESPACE}/approved-root")
 RAW_INVENTORY = Asset(f"{DB_NAMESPACE}/pdkp_raw/drive_inventory")
 PUBLICATIONS = Asset(f"{DB_NAMESPACE}/pdkp_archive/drive_publications")
-PAPERLESS = Asset(f"{DEPLOYMENT.paperless_namespace()}/api/documents")
+PAPERLESS = Asset(f"{PAPERLESS_NAMESPACE}/api/documents")
+DRIVE_LINEAGE = Dataset(namespace=DRIVE_NAMESPACE, name="approved-root")
+PAPERLESS_LINEAGE = Dataset(namespace=PAPERLESS_NAMESPACE, name="api/documents")
 INVENTORY_OUTPUT = AssetAlias(f"pdkp-{DEPLOYMENT.environment}-drive-inventory")
 ARCHIVE_OUTPUT = AssetAlias(f"pdkp-{DEPLOYMENT.environment}-drive-archive")
 
@@ -109,6 +115,7 @@ def drive_archive():
             raise RuntimeError("PDKP Drive inventory did not complete successfully")
         if report["inventory_loaded"]:
             outlet_events[INVENTORY_OUTPUT].add(RAW_INVENTORY, extra={"load_packages": len(load_ids)})
+        emit_dataset_lineage(inputs=[DRIVE_LINEAGE])
         LOG.info("PDKP inventory: %d completed load packages", len(load_ids))
 
     @task(inlets=[DRIVE_FOLDER, RAW_INVENTORY], outlets=[ARCHIVE_OUTPUT], do_xcom_push=False)
@@ -137,6 +144,7 @@ def drive_archive():
             outlet_events[ARCHIVE_OUTPUT].add(PAPERLESS, extra={"archived": counts["archived"]})
         if counts["archived"] or counts["same_content"]:
             outlet_events[ARCHIVE_OUTPUT].add(PUBLICATIONS, extra={"receipts": counts["archived"] + counts["same_content"]})
+        emit_dataset_lineage(inputs=[DRIVE_LINEAGE], outputs=[PAPERLESS_LINEAGE] if counts["archived"] else None)
 
     inventory() >> publish()
 

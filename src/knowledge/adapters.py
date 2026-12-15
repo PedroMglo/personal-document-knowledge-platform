@@ -40,11 +40,6 @@ class GenericAdapter:
 
         return review_fact(service, domain, proposal_id, **values)
 
-    def pif_evidence_errors(self, conn, prepared, run_id, project, pipeline):
-        from .domain_delivery import generic_evidence_errors
-
-        return generic_evidence_errors(conn, prepared, run_id, project, pipeline)
-
     def answer_instructions(self):
         return "O domínio é genérico. Não pressuponhas que os documentos são sobre habitação ou equipamentos."
 
@@ -64,11 +59,6 @@ class HomeAdapter:
             "SELECT record_type,validation_state,count(*) AS count FROM core.documented_entities "
             "GROUP BY record_type,validation_state ORDER BY record_type,validation_state"
         ).fetchall()
-
-    def pif_evidence_errors(self, conn, prepared, run_id, project, pipeline):
-        from .domain_delivery import home_evidence_errors
-
-        return home_evidence_errors(conn, prepared, run_id, project, pipeline)
 
     def answer_instructions(self):
         return (

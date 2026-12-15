@@ -1,10 +1,17 @@
 """PostgreSQL records for archive intents and verified Paperless receipts."""
 
+import hashlib
+import json
 from contextlib import contextmanager
 from dataclasses import dataclass
 
 from pdkp_intake.paperless import ArchiveError
 from psycopg2.extras import RealDictCursor
+
+
+def publication_correlation(folder_id, file_id, version, sha256, policy_hash):
+    binding = [folder_id, file_id, version, sha256, policy_hash]
+    return hashlib.sha256(json.dumps(binding, separators=(",", ":")).encode()).hexdigest()
 
 
 @dataclass(frozen=True)

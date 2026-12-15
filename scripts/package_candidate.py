@@ -12,11 +12,11 @@ import json
 import tarfile
 from pathlib import Path
 
-DIRECTORIES = [".github", ".githooks", "src", "db", "web", "contracts", "deploy", "config", "docs", "scripts", "processors", "tests", "vendor", "validation", "airflow"]
-ROOT_FILES = ["README.md", "E2E_VALIDATION_REPORT.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "pyproject.toml", "uv.lock", "Makefile", ".dockerignore", ".gitignore", "requirements.qa-pif.txt"]
+DIRECTORIES = [".github", ".githooks", "src", "db", "web", "contracts", "deploy", "config", "docs", "scripts", "tests", "validation", "airflow"]
+ROOT_FILES = ["README.md", "E2E_VALIDATION_REPORT.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "pyproject.toml", "uv.lock", "Makefile", ".dockerignore", ".gitignore"]
 SKIP = {"__pycache__", ".pytest_cache", ".ruff_cache", "build", "dist", "node_modules"}
 SUFFIXES = {".py", ".sql", ".yaml", ".yml", ".json", ".md", ".toml", ".js", ".css", ".html", ".txt", ".whl", ".svg", ".png", ".dot", ".mmd", ".service", ".timer"}
-BUILD_FILES = {
+REQUIRED_BUILD_FILES = {
     ".github/CODEOWNERS", ".githooks/pre-commit", ".githooks/pre-push",
     "airflow/.airflowignore", "airflow/requirements.lock",
     "airflow/dags/maintenance/.gitkeep", "airflow/dags/monitoring/.gitkeep",
@@ -25,34 +25,27 @@ BUILD_FILES = {
     "airflow/dbt/models/intermediate/.gitkeep", "airflow/dbt/seeds/.gitkeep",
     "airflow/dbt/snapshots/.gitkeep",
     "airflow/tests/dags/.gitkeep",
-    "deploy/Containerfile.knowledge", "deploy/Containerfile.paperless-pt",
-    "deploy/Containerfile.knowledge-sources",
-    "deploy/Containerfile.inference",
-    "deploy/Containerfile.knowledge-sdk",
+    "deploy/Containerfile.knowledge-airflow", "deploy/Containerfile.knowledge-airflow.dockerignore",
+    "deploy/Containerfile.paperless-pt",
+    "deploy/Containerfile.inference-airflow", "deploy/Containerfile.inference-airflow.dockerignore",
     "deploy/Containerfile.paperless-pt-offline", "deploy/.env.example", "config/office-images.example.env",
     "scripts/private_access_native.sh",
-    "processors/home_ai/requirements.lock", "processors/document_ai/requirements.lock",
-    "processors/home_ai/releases/1.1.0/requirements.lock",
-    "processors/document_ai/releases/1.1.0/requirements.lock",
-    "processors/document_ai/releases/1.1.1/requirements.lock",
 }
-
-
 def source_files():
     paths = [Path(name) for name in ROOT_FILES]
     for directory in DIRECTORIES:
         for path in sorted(Path(directory).rglob("*")):
             if not path.is_file() or any(part in SKIP or part.endswith(".egg-info") for part in path.parts):
                 continue
-            if path.suffix not in SUFFIXES and str(path) not in BUILD_FILES:
+            if path.suffix not in SUFFIXES and str(path) not in REQUIRED_BUILD_FILES:
                 continue
             if ".private." in path.name or ".local." in path.name:
                 raise ValueError("Unexpected private configuration inside source allowlist")
             paths.append(path)
     if any(path.is_symlink() for path in paths):
         raise ValueError("Source handoff refuses symlinks")
-    if not BUILD_FILES <= {str(path) for path in paths}:
-        raise ValueError("Source handoff is missing required build definitions or processor locks")
+    if not REQUIRED_BUILD_FILES <= {str(path) for path in paths}:
+        raise ValueError("Source handoff is missing required build definitions")
     return sorted(set(paths))
 
 

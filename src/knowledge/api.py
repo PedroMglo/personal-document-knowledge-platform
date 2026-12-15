@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import os
 import secrets
 import time
@@ -17,7 +15,7 @@ from . import home
 from .auth import Denied, authenticate
 from .config import Registry, Strict
 from .db import ROOT, connection
-from .documentary_review import DocumentaryReview, review_documentary
+from .documentary_review import IndexedDocumentaryReview, review_documentary
 from .local_ai import LocalAIUnavailable
 from .paperless import SourceUnavailable
 from .query import QueryService
@@ -66,6 +64,9 @@ class LinkRequest(Strict):
 
 def create_app(registry: Registry | None = None) -> FastAPI:
     registry = registry or Registry.load()
+    orchestrator = os.environ.get("KNOWLEDGE_INDEX_ORCHESTRATOR")
+    if orchestrator not in (None, "airflow"):
+        raise ValueError("Unknown Knowledge index orchestrator")
     app = FastAPI(title="Private Knowledge API", version="1.0.0", docs_url=None, redoc_url=None)
     buckets = defaultdict(deque)
     bearer = HTTPBearer(
@@ -254,8 +255,10 @@ def create_app(registry: Registry | None = None) -> FastAPI:
             raise ValueError("This domain provides documentary entities through its own model")
         return hook(s, d, state, limit, offset)
 
-    @app.post("/v1/domains/{domain}/documented-entities/{entity_id}/review")
-    def documentary_review(domain: str, entity_id: UUID, body: DocumentaryReview, s=Depends(service)):
+    review_path = "/v1/domains/{domain}/documented-entities/{entity_id}/review"
+
+    @app.post(review_path)
+    def documentary_review(domain: str, entity_id: UUID, body: IndexedDocumentaryReview, s=Depends(service)):
         return review_documentary(s, domain, entity_id, body)
 
     @app.get("/v1/domains/{domain}/inventory")
@@ -313,32 +316,22 @@ def create_app(registry: Registry | None = None) -> FastAPI:
         if "admin" not in s.principal.scopes:
             raise Denied("Administrative scope required")
         with connection(os.environ[registry.control_dsn_env]) as conn:
-            return {
+            domains = (list(s.principal.domains),)
+            report = {
                 "routes": conn.execute(
                     "SELECT domain_id,state,count(*) FROM document_routes "
                     "WHERE domain_id=ANY(%s) GROUP BY domain_id,state",
-                    (list(s.principal.domains),),
-                ).fetchall(),
-                "jobs": conn.execute(
-                    "SELECT domain_id,state,count(*) FROM outbox "
-                    "WHERE domain_id=ANY(%s) GROUP BY domain_id,state",
-                    (list(s.principal.domains),),
-                ).fetchall(),
-                "pif_runs": conn.execute(
-                    "SELECT domain_id,state,count(*) FROM pif_dispatches "
-                    "WHERE domain_id=ANY(%s) GROUP BY domain_id,state",
-                    (list(s.principal.domains),),
+                    domains,
                 ).fetchall(),
                 "disk_free_bytes": __import__("shutil").disk_usage(ROOT).free,
+            }
+            return report | {
+                "orchestrator": "airflow",
                 "last_checks": conn.execute(
-                    "SELECT domain_id,max(checked_at) AS last_verified_at "
-                    "FROM document_routes WHERE domain_id=ANY(%s) GROUP BY domain_id",
-                    (list(s.principal.domains),),
-                ).fetchall(),
-                "failures": conn.execute(
-                    "SELECT domain_id,error_code,count(*) FROM outbox "
-                    "WHERE state='failed' AND domain_id=ANY(%s) GROUP BY domain_id,error_code",
-                    (list(s.principal.domains),),
+                    "SELECT id AS domain_id, CASE WHEN last_paperless_scan_route_revision=route_revision "
+                    "THEN last_paperless_scan_at END AS last_verified_at "
+                    "FROM domains WHERE enabled AND id=ANY(%s) ORDER BY id",
+                    domains,
                 ).fetchall(),
             }
 

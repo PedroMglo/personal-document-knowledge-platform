@@ -1,0 +1,16 @@
+**
+!src/
+src/**
+!src/knowledge/
+src/knowledge/**
+!src/knowledge/__init__.py
+!src/knowledge/inference_relay.py
+!src/knowledge/inference_runtime.py
+!airflow/
+airflow/**
+!airflow/scripts/
+airflow/scripts/**
+!airflow/scripts/pdkp_ai/
+airflow/scripts/pdkp_ai/**
+!airflow/scripts/pdkp_ai/__init__.py
+!airflow/scripts/pdkp_ai/model_policy.py

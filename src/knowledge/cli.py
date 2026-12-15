@@ -3,30 +3,22 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import time
 
-from .adapters import adapter, with_index_migrations
+from .adapters import adapter
+from .catalogue import register_airflow_domains, validate_airflow_registry
 from .config import Registry
-from .db import ROOT, connection, migrate
+from .db import ROOT, bootstrap_airflow, connection
 
 
 def migrate_registry(registry):
-    migrate(
-        os.environ.get("CONTROL_MIGRATION_URL", os.environ[registry.control_dsn_env]),
-        registry.control_database,
-        sorted((ROOT / "db/control").glob("*.sql")),
-    )
-    for domain in registry.domains:
-        if domain.enabled:
-            migrate(
-                domain.dsn(migrate=True),
-                domain.database,
-                with_index_migrations(adapter(domain.adapter).migrations()),
-                namespace=domain.adapter,
-            )
-    from .sync import register_domains
-
-    register_domains(registry)
+    validate_airflow_registry(registry)
+    control_dsn = os.environ.get("CONTROL_MIGRATION_URL") or os.environ[registry.control_dsn_env]
+    databases = [(domain.dsn(migrate=True), domain.database, domain.id)
+                 for domain in registry.domains if domain.enabled]
+    bootstrap_airflow(control_dsn, registry.control_database, "control")
+    for dsn, database, layout in databases:
+        bootstrap_airflow(dsn, database, layout)
+    register_airflow_domains(registry, control_dsn)
 
 
 def main():
@@ -42,11 +34,8 @@ def main():
     paperless_setup.add_argument("--owner-id", type=int, required=True)
     paperless_setup.add_argument("--apply", action="store_true")
     paperless_setup.add_argument("--archive-generation", choices=["auto", "always", "never"])
-    mig = sub.add_parser("migrate")
+    mig = sub.add_parser("migrate", help="Initialize newly provisioned Airflow knowledge databases")
     mig.add_argument("--apply", action="store_true", required=True)
-    sync = sub.add_parser("sync")
-    sync.add_argument("--mode", choices=["local", "pif"], default="pif")
-    sync.add_argument("--watch", type=int, default=0, help="Reconcile every N seconds; minimum 10")
     serve = sub.add_parser("serve")
     serve.add_argument("--port", type=int, default=18081)
     mcp = sub.add_parser("mcp-http")
@@ -61,7 +50,7 @@ def main():
     prop.add_argument("name")
     args = parser.parse_args()
     registry = Registry.load(args.config)
-    if args.command in {"serve", "mcp-http", "sync", "doctor"}:
+    if args.command == "doctor":
         for name in {
             "CONTROL_MIGRATION_URL",
             *(d.migration_dsn_env for d in registry.domains),
@@ -69,8 +58,6 @@ def main():
             "PAPERLESS_SETUP_TOKEN",
         }:
             os.environ.pop(name, None)
-        if args.command == "serve":
-            os.environ.pop(registry.sync_token_env, None)
     if args.command == "validate":
         for domain in registry.domains:
             adapter(domain.adapter)
@@ -101,45 +88,10 @@ def main():
     elif args.command == "migrate":
         migrate_registry(registry)
         print("Migrations applied with checksums")
-    elif args.command == "sync":
-        from .sync import reconcile
-
-        while True:
-            try:
-                print(json.dumps(reconcile(registry, args.mode)), flush=True)
-            except Exception as exc:
-                from .pif_sync import PIFReconciliationFailed
-
-                result = (
-                    exc.summary
-                    if isinstance(exc, PIFReconciliationFailed)
-                    else {"status": "failed", "error_code": type(exc).__name__}
-                )
-                print(json.dumps(result), flush=True)
-                if not args.watch:
-                    raise SystemExit(1) from None
-            if not args.watch:
-                break
-            time.sleep(max(10, args.watch))
     elif args.command in {"serve", "mcp-http"}:
-        import uvicorn
+        from .serving import run_http
 
-        if args.command == "mcp-http":
-            for name in {registry.control_dsn_env, *(d.dsn_env for d in registry.domains)}:
-                os.environ.pop(name, None)
-            for name in list(os.environ):
-                if name.startswith("PAPERLESS_") and name.endswith("_TOKEN"):
-                    os.environ.pop(name, None)
-
-        if args.command == "serve":
-            from .api import create_app
-
-            app = create_app(registry)
-        else:
-            from .mcp_server import http_app
-
-            app = http_app()
-        uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning", access_log=False)
+        run_http(registry, args.command, args.port)
     elif args.command in {"room", "property"}:
         domain = registry.domain(args.domain)
         if "rooms" not in adapter(domain.adapter).capabilities():

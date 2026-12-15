@@ -679,7 +679,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DocumentaryReview"
+                "$ref": "#/components/schemas/IndexedDocumentaryReview"
               }
             }
           }
@@ -1559,127 +1559,6 @@
         ],
         "title": "AssetInput"
       },
-      "DocumentaryReview": {
-        "properties": {
-          "record_type": {
-            "type": "string",
-            "pattern": "^home\\.(room|material|equipment|energy|maintenance|relation|proposal)\\.v1$",
-            "title": "Record Type"
-          },
-          "index_batch_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Index Batch Id"
-          },
-          "pif_project": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 128,
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pif Project"
-          },
-          "pif_pipeline": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 128,
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pif Pipeline"
-          },
-          "pif_target": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 128,
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pif Target"
-          },
-          "extraction_run_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 128,
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Extraction Run Id"
-          },
-          "decision": {
-            "type": "string",
-            "pattern": "^(documentary_confirmed|rejected|conflict)$",
-            "title": "Decision"
-          },
-          "room_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Room Id"
-          },
-          "asset_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Asset Id"
-          },
-          "finish_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Finish Id"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "record_type",
-          "decision"
-        ],
-        "title": "DocumentaryReview"
-      },
       "FederatedRequest": {
         "properties": {
           "query": {
@@ -1821,6 +1700,69 @@
           "paperless_document_id"
         ],
         "title": "Hint"
+      },
+      "IndexedDocumentaryReview": {
+        "properties": {
+          "record_type": {
+            "type": "string",
+            "pattern": "^home\\.(room|material|equipment|energy|maintenance|relation|proposal)\\.v1$",
+            "title": "Record Type"
+          },
+          "index_batch_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Index Batch Id"
+          },
+          "decision": {
+            "type": "string",
+            "pattern": "^(documentary_confirmed|rejected|conflict)$",
+            "title": "Decision"
+          },
+          "room_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Room Id"
+          },
+          "asset_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Id"
+          },
+          "finish_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finish Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "record_type",
+          "index_batch_id",
+          "decision"
+        ],
+        "title": "IndexedDocumentaryReview"
       },
       "IssueInput": {
         "properties": {

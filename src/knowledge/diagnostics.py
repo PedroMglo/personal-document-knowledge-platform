@@ -74,15 +74,22 @@ def diagnose(registry):
                     "SELECT state,count(*) FROM documents.sources GROUP BY state"
                 ).fetchall()
                 proposals = conn.execute(
-                    "SELECT state,count(*) FROM ingestion.proposals GROUP BY state"
+                    """
+                    SELECT d.record_type, coalesce(r.decision,'proposed') AS state,count(*)
+                    FROM documents.sources s
+                    JOIN ingestion.index_documentary_records d ON d.batch_id=s.index_batch_id
+                    LEFT JOIN LATERAL (
+                        SELECT decision FROM ingestion.index_documentary_reviews r
+                        WHERE (r.batch_id,r.record_type,r.entity_id)=(d.batch_id,d.record_type,d.entity_id)
+                        ORDER BY created_at DESC,id DESC LIMIT 1
+                    ) r ON true
+                    WHERE s.state='active' GROUP BY d.record_type,coalesce(r.decision,'proposed')
+                    ORDER BY d.record_type,state
+                    """
                 ).fetchall()
-                from .adapters import adapter
-
-                counter = getattr(adapter(domain.adapter), "diagnostic_counts", None)
-                typed = counter(conn) if callable(counter) else None
                 index = conn.execute(
-                    "SELECT (SELECT count(*) FROM documents.chunks) AS chunks,"
-                    "(SELECT count(*) FROM search.chunk_embeddings) AS embeddings"
+                    "SELECT (SELECT count(*) FROM documents.airflow_chunks) AS chunks,"
+                    "(SELECT count(*) FROM search.airflow_embeddings) AS embeddings"
                 ).fetchone()
             result["domains"][domain.id] = {
                 "available": True,
@@ -90,7 +97,6 @@ def diagnose(registry):
                 "pgvector": vector["extversion"] if vector else None,
                 "source_states": states,
                 "proposal_states": proposals,
-                "typed_entity_states": typed,
                 "index": index,
                 "embedding_model": model_status(domain.embedding),
                 "answer_model": model_status(domain.answer_model) if domain.answer_model else None,

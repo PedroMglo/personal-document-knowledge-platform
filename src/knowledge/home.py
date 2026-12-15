@@ -3,7 +3,6 @@ from __future__ import annotations
 from datetime import date
 from uuid import UUID
 
-from psycopg.types.json import Jsonb
 from pydantic import Field
 
 from .adapters import adapter
@@ -12,19 +11,23 @@ from .config import Strict
 from .db import connection
 from .query import QueryService
 
-AUTHORIZED_FACTS = """
+AIRFLOW_AUTHORIZED_FACTS = """
 WITH authorized_facts AS (
  SELECT f.* FROM core.facts f
- LEFT JOIN ingestion.proposals p ON p.id=f.proposal_id
+ LEFT JOIN core.fact_source_provenance p ON (p.fact_id,p.proposal_id,p.adopted_value) = (f.id,f.proposal_id,f.value)
  LEFT JOIN documents.sources s ON s.id=p.source_id
  WHERE f.state<>'outdated' AND (f.proposal_id IS NULL OR (
-   p.state IN ('confirmed','conflict') AND p.provenance_available
+   p.proposal_state IN ('confirmed','conflict') AND p.provenance_available
    AND p.source_fingerprint=s.content_fingerprint AND s.state='active'
-   AND (s.id::text,s.content_fingerprint,s.metadata_revision)
-       IN (SELECT * FROM unnest(%s::text[],%s::text[],%s::text[]))
+   AND (s.id::text,s.content_fingerprint,s.metadata_revision,s.index_batch_id::text)
+       IN (SELECT * FROM unnest(%s::text[],%s::text[],%s::text[],%s::text[]))
  ))
 )
 """
+
+
+def inventory_fact_query(service, permitted):
+    return AIRFLOW_AUTHORIZED_FACTS, service.verified_index_arrays(permitted)
 
 
 class AssetInput(Strict):
@@ -75,6 +78,7 @@ def inventory(service, key, room=None, limit=50, offset=0):
     if not 1 <= limit <= 100 or not 0 <= offset <= 1000:
         raise ValueError("Invalid pagination")
     permitted = service.authorized_sources(domain)
+    fact_query, fact_args = inventory_fact_query(service, permitted)
     with connection(domain.dsn()) as conn:
         rooms = conn.execute("SELECT id,slug,display_name FROM core.rooms ORDER BY slug").fetchall()
         assets = conn.execute(
@@ -89,8 +93,8 @@ def inventory(service, key, room=None, limit=50, offset=0):
             (room, room, limit, offset),
         ).fetchall()
         facts = conn.execute(
-            AUTHORIZED_FACTS + "SELECT f.* FROM authorized_facts f WHERE entity_id=ANY(%s::uuid[])",
-            (*service.verified_arrays(permitted), [a["id"] for a in assets]),
+            fact_query + "SELECT f.* FROM authorized_facts f WHERE entity_id=ANY(%s::uuid[])",
+            (*fact_args, [a["id"] for a in assets]),
         ).fetchall()
     return {"rooms": rooms, "assets": assets, "finishes": finishes, "facts": facts}
 
@@ -113,9 +117,10 @@ def search_entities(service, key, query, limit=20, offset=0):
     if not query.strip() or len(query) > 2000 or not 1 <= limit <= 100 or not 0 <= offset <= 1000:
         raise ValueError("Invalid entity query or pagination")
     permitted = service.authorized_sources(domain)
+    fact_query, fact_args = inventory_fact_query(service, permitted)
     with connection(domain.dsn()) as conn:
         rows = conn.execute(
-            AUTHORIZED_FACTS
+            fact_query
             + """, entities AS (
               SELECT a.id,'asset' AS kind,a.name,r.slug AS room,a.verification_status,
                 concat_ws(' ',a.name,a.category,a.manufacturer,a.model,
@@ -130,14 +135,14 @@ def search_entities(service, key, query, limit=20, offset=0):
               FROM entities WHERE to_tsvector('portuguese',text) @@ websearch_to_tsquery('portuguese',%s)
               ORDER BY score DESC,id LIMIT %s OFFSET %s
         """,
-            (*service.verified_arrays(permitted), query, query, limit, offset),
+            (*fact_args, query, query, limit, offset),
         ).fetchall()
         for row in rows:
             row["facts"] = (
                 conn.execute(
-                    AUTHORIZED_FACTS
+                    fact_query
                     + "SELECT predicate,value,state FROM authorized_facts WHERE entity_id=%s ORDER BY predicate",
-                    (*service.verified_arrays(permitted), row["id"]),
+                    (*fact_args, row["id"]),
                 ).fetchall()
                 if row["kind"] == "asset"
                 else []
@@ -220,57 +225,7 @@ def link_document(service, key, document_id, kind, entity_id):
 
 
 def review(service, key, proposal_id, decision, asset_id=None, resolve_conflict=False):
-    domain = home_domain(service, key, "review")
+    home_domain(service, key, "review")
     if decision not in {"confirm", "reject"}:
         raise ValueError("Invalid decision")
-    permitted = service.authorized_sources(domain)
-    with connection(domain.dsn()) as conn:
-        proposal = conn.execute(
-            "SELECT p.* FROM ingestion.proposals p JOIN documents.sources s "
-            "ON s.id=p.source_id WHERE p.id=%s AND p.source_id=ANY(%s::uuid[]) "
-            "AND p.source_fingerprint=s.content_fingerprint AND s.state='active' AND s.index_batch_id IS NULL "
-            "AND (s.id::text,s.content_fingerprint,s.metadata_revision) "
-            "IN (SELECT * FROM unnest(%s::text[],%s::text[],%s::text[])) FOR UPDATE OF p,s",
-            (proposal_id, permitted, *service.verified_arrays(permitted)),
-        ).fetchone()
-        if not proposal or not proposal["provenance_available"] or proposal["state"] == "outdated":
-            raise Denied("Proposal source unavailable or unauthorized")
-        state = "rejected"
-        if decision == "reject":
-            conn.execute("UPDATE core.facts SET state='outdated' WHERE proposal_id=%s", (proposal_id,))
-        if decision == "confirm":
-            if not asset_id:
-                raise ValueError("Choose an existing asset to confirm this fact")
-            # Lock entity before checking conflicts, serializing concurrent reviewers.
-            if not conn.execute("SELECT id FROM core.assets WHERE id=%s FOR UPDATE", (asset_id,)).fetchone():
-                raise ValueError("Unknown asset")
-            data = proposal["proposed_data"]
-            previous = conn.execute(
-                "SELECT * FROM core.facts WHERE entity_id=%s AND predicate=%s FOR UPDATE",
-                (asset_id, data["predicate"]),
-            ).fetchone()
-            state = "confirmed"
-            if previous and previous["value"] != data["value"] and not resolve_conflict:
-                state = "conflict"
-                conn.execute("UPDATE core.facts SET state='conflict' WHERE id=%s", (previous["id"],))
-            else:
-                conn.execute(
-                    "INSERT INTO core.facts(entity_id,predicate,value,proposal_id,state) "
-                    "VALUES(%s,%s,%s,%s,'confirmed') ON CONFLICT(entity_id,predicate) DO UPDATE SET "
-                    "value=excluded.value,proposal_id=excluded.proposal_id,state='confirmed'",
-                    (asset_id, data["predicate"], Jsonb(data["value"]), proposal_id),
-                )
-                conn.execute(
-                    "INSERT INTO documents.asset_links(source_id,asset_id) VALUES(%s,%s) "
-                    "ON CONFLICT DO NOTHING",
-                    (proposal["source_id"], asset_id),
-                )
-        conn.execute(
-            "UPDATE ingestion.proposals SET state=%s,decided_at=now(),decided_by=%s WHERE id=%s",
-            (state, service.principal.id, proposal_id),
-        )
-        conn.execute(
-            "INSERT INTO audit.events(actor,action,entity_type,entity_id) VALUES(%s,%s,'proposal',%s)",
-            (service.principal.id, state, str(proposal_id)),
-        )
-    return {"state": state}
+    raise Denied("Proposal source unavailable or unauthorized")

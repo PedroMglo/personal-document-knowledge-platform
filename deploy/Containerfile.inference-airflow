@@ -1,0 +1,22 @@
+# Reuse the validated lock from the application image without inheriting its code or layers.
+ARG PYTHON_IMAGE=python@sha256:fc74d22ffd0d5ac395a4b7bdda75a4539758862c49ebf3005647084631e63789
+ARG KNOWLEDGE_RUNTIME_IMAGE
+ARG INFERENCE_LIBS_IMAGE
+FROM ${KNOWLEDGE_RUNTIME_IMAGE} AS dependencies
+FROM ${INFERENCE_LIBS_IMAGE} AS libraries
+FROM ${PYTHON_IMAGE}
+
+USER root
+WORKDIR /app
+COPY --from=dependencies /opt/knowledge-venv /opt/knowledge-venv
+COPY --from=libraries /usr/lib/x86_64-linux-gnu/libgomp.so.1.0.0 /opt/inference-libs/libgomp.so.1
+ENV PATH=/opt/knowledge-venv/bin:$PATH PYTHONPATH=/app/src PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
+    LD_LIBRARY_PATH=/opt/inference-libs HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 DO_NOT_TRACK=1
+RUN python -c 'import grp, pwd; assert not any(user.pw_uid == 1000 for user in pwd.getpwall()); assert not any(group.gr_gid == 1000 for group in grp.getgrall()); open("/etc/group", "a").write("pdkp:x:1000:\n"); open("/etc/passwd", "a").write("pdkp:x:1000:1000:PDKP inference:/tmp:/usr/sbin/nologin\n")' \
+    && python -m pip check \
+    && python -c 'from importlib.metadata import distributions; assert all("pif-sdk" != dist.metadata["Name"].lower().replace("_", "-") for dist in distributions())'
+COPY src/knowledge /app/src/knowledge
+COPY airflow/scripts/pdkp_ai /app/src/pdkp_ai
+USER 1000:1000
+HEALTHCHECK NONE
+ENTRYPOINT ["python", "-m", "knowledge.inference_runtime"]

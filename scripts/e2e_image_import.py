@@ -11,13 +11,15 @@ import time
 
 import httpx
 
-from scripts.e2e_pif_prepare import save
+from knowledge.airflow_backup_cycle import write_journal
 from scripts.lab_env import ROOT
+from scripts.qa_guard import require_legacy_archive_available
 
 DIRECTORY = ROOT / "local/e2e_real"
 
 
 def main():
+    require_legacy_archive_available(ROOT)
     os.umask(0o077)
     original = (DIRECTORY / "vision_synthetic.png").read_bytes()
     digest = hashlib.sha256(original).hexdigest()
@@ -53,7 +55,7 @@ def main():
         matches = request("GET", "/api/documents/", params={"title__iexact": title}).json()["results"]
         if not matches:
             task = wait(upload())
-            save(DIRECTORY / "image_import_task.private.json", task)
+            write_journal(DIRECTORY / "image_import_task.private.json", task)
             assert task["status"] == "success"
             matches = request("GET", "/api/documents/", params={"title__iexact": title}).json()["results"]
         assert len(matches) == 1
@@ -84,7 +86,7 @@ def main():
         assert denied.status_code in {403, 404}
         before = request("GET", "/api/documents/").json()["count"]
         duplicate = wait(upload())
-        save(DIRECTORY / "image_duplicate_task.private.json", duplicate)
+        write_journal(DIRECTORY / "image_duplicate_task.private.json", duplicate)
         assert duplicate["status"] == "failure" and "duplicate" in json.dumps(duplicate).casefold()
         assert request("GET", "/api/documents/").json()["count"] == before
     result = {
@@ -98,7 +100,7 @@ def main():
         "duplicate_rejected_no_new_document": True,
         "fixture_retained_unapproved": True,
     }
-    save(DIRECTORY / "image_import.json", result)
+    write_journal(DIRECTORY / "image_import.json", result)
     print(json.dumps(result), flush=True)
 
 
@@ -108,6 +110,7 @@ if __name__ == "__main__":
     except Exception as exc:
         import traceback
 
-        save(DIRECTORY / "image_import_error.private.json", {"type": type(exc).__name__, "traceback": traceback.format_exc()})
+        DIRECTORY.mkdir(mode=0o700, parents=True, exist_ok=True)
+        write_journal(DIRECTORY / "image_import_error.private.json", {"type": type(exc).__name__, "traceback": traceback.format_exc()})
         print(json.dumps({"status": "FAILED", "error_type": type(exc).__name__, "details": "private"}))
         raise SystemExit(1)

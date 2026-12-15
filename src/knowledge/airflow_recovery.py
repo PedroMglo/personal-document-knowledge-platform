@@ -17,15 +17,18 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from .backup import MAGIC, copy_offsite, file_digest, publish_file, restore_database_set, snapshot, unpack
 
 V1_MEMBERS = {"configuration", "paperless_media", "paperless_data", "paperless_consume", "paperless_export"}
-AIRFLOW_STATE_MEMBERS = {
-    "airflow_drive_state",
-    "airflow_home_reconcile_state", "airflow_home_index_state",
-    "airflow_personal_reconcile_state", "airflow_personal_index_state",
+AIRFLOW_STATE_VOLUMES = {
+    "airflow_drive_state": "pdkp_intake_state",
+    "airflow_home_reconcile_state": "pdkp_home_reconcile_state",
+    "airflow_home_index_state": "pdkp_home_index_state",
+    "airflow_personal_reconcile_state": "pdkp_personal_reconcile_state",
+    "airflow_personal_index_state": "pdkp_personal_index_state",
 }
+AIRFLOW_STATE_MEMBERS = set(AIRFLOW_STATE_VOLUMES)
 BROKER = "paperless_broker"
 MEMBERS = V1_MEMBERS | AIRFLOW_STATE_MEMBERS | {BROKER}
 REQUIRED_RELATIONS = {
-    "control": {("public", "domains"), ("public", "document_routes")},
+    "control": {("public", "domains"), ("public", "document_routes"), ("public", "webhook_hints")},
     "paperless": {("public", "documents_document")},
     "drive_raw": {("pdkp_raw", "_dlt_pipeline_state"), ("pdkp_raw", "drive_inventory")},
     "drive_archive": {("pdkp_archive", "drive_publications")},
@@ -242,17 +245,31 @@ def capture(output: Path, key: Path, slot_dsns: dict[str, str], files: dict[str,
 
 
 def restore(archive: Path, key: Path, directory: Path, admin_dsn: str, *, target_cluster: str,
-            release: str) -> list[str]:
+            release: str, expected_sha256: str | None = None, environment: str | None = None) -> list[str]:
     """Keep the original names so PostgreSQL-backed dlt state can be resumed on a different cluster."""
     reviewed_connection(admin_dsn)
     if not CLUSTER_ID.fullmatch(target_cluster) or not RELEASE.fullmatch(release):
         raise ValueError("The approved isolated target cluster and captured release are required")
-    verified = unpack(archive, key, directory)
-    receipt = json.loads((verified / RECEIPT).read_text())
-    dumps = coverage(receipt, verified)
-    if target_cluster in receipt["databases"].values() or release != receipt["release"]:
-        raise ValueError("Restore requires a separate target cluster and the captured release")
-    restored = restore_database_set({path: name for name, path in dumps.items()}, admin_dsn,
+    if expected_sha256 is not None and not re.fullmatch(r"[a-f0-9]{64}", expected_sha256):
+        raise ValueError("The reviewed archive SHA-256 must be a complete digest")
+    if environment not in {None, "dev", "prd"}:
+        raise ValueError("Use the approved Airflow environment")
+    if environment is not None and expected_sha256 is None:
+        raise ValueError("Environment-scoped recovery requires the reviewed archive SHA-256")
+    receipt = {}
+
+    def verify_scope(staged):
+        receipt.update(json.loads((staged / RECEIPT).read_text()))
+        coverage(receipt, staged)
+        if target_cluster in receipt["databases"].values() or release != receipt["release"]:
+            raise ValueError("Restore requires a separate target cluster and the captured release")
+        if environment is not None and (
+            receipt["version"] != 2 or (receipt.get("airflow_maintenance") or {}).get("environment") != environment
+        ):
+            raise ValueError("The authenticated capture belongs to a different Airflow environment")
+
+    verified = unpack(archive, key, directory, expected_sha256=expected_sha256, verify_contents=verify_scope)
+    restored = restore_database_set({verified / f"{name}.dump": name for name in receipt["databases"]}, admin_dsn,
                                     target_cluster=target_cluster, preserve_privileges=True)
     if receipt["version"] == 1:
         # Older recovery points always started a new empty broker on restore.
@@ -260,18 +277,22 @@ def restore(archive: Path, key: Path, directory: Path, admin_dsn: str, *, target
     return restored
 
 
-def copy_to_mount(archive: Path, mount: Path, *, filesystem_uuid: str, project_directory: str) -> Path:
+def copy_to_mount(archive: Path, mount: Path, *, filesystem_uuid: str, project_directory: str,
+                  expected_sha256=None) -> Path:
     """Use a pinned descriptor so a disappearing mount cannot redirect writes."""
+    parts = project_directory.split("/")
     if (not mount.is_absolute() or mount.resolve() != mount or not filesystem_uuid
-            or not PROJECT_DIRECTORY.fullmatch(project_directory)):
+            or any(not PROJECT_DIRECTORY.fullmatch(part) for part in parts)):
         raise ValueError("Use the approved mountpoint and a project directory on that filesystem")
     if archive.is_symlink() or not archive.is_file():
         raise ValueError("A regular encrypted recovery archive is required")
     with archive.open("rb") as stream:
         if stream.read(len(MAGIC)) != MAGIC:
             raise ValueError("A regular encrypted recovery archive is required")
-    mount_fd = os.open(mount, os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
+    flags = os.O_DIRECTORY | os.O_NOFOLLOW
+    with ExitStack() as stack:
+        mount_fd = os.open(mount, flags)
+        stack.callback(os.close, mount_fd)
         mount_state = os.fstat(mount_fd)
         confirmation = subprocess.run(
             ["findmnt", "--noheadings", "--raw", "--output", "UUID", "--mountpoint", str(mount)],
@@ -281,26 +302,33 @@ def copy_to_mount(archive: Path, mount: Path, *, filesystem_uuid: str, project_d
             raise ValueError("The approved backup filesystem is unavailable")
         if not os.path.samestat(mount_state, mount.stat()) or mount_state.st_dev == archive.stat().st_dev:
             raise ValueError("The independent backup filesystem changed or shares the source filesystem")
+        digest = file_digest(archive)
+        if expected_sha256 is not None and expected_sha256 != digest:
+            raise ValueError("The recovery archive no longer matches its capture receipt")
+        parent_fd = mount_fd
+        for part in parts[:-1]:
+            parent_fd = os.open(part, flags, dir_fd=parent_fd)
+            stack.callback(os.close, parent_fd)
+            if os.fstat(parent_fd).st_dev != mount_state.st_dev:
+                raise ValueError("The project directory is on an unexpected filesystem")
         try:
-            os.mkdir(project_directory, mode=0o700, dir_fd=mount_fd)
+            os.mkdir(parts[-1], mode=0o700, dir_fd=parent_fd)
         except FileExistsError:
             pass
-        directory_fd = os.open(project_directory, os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=mount_fd)
+        directory_fd = os.open(parts[-1], flags, dir_fd=parent_fd)
+        stack.callback(os.close, directory_fd)
+        directory_state = os.fstat(directory_fd)
+        if directory_state.st_dev != mount_state.st_dev:
+            raise ValueError("The project directory is on an unexpected filesystem")
+        pinned = Path("/proc/self/fd") / str(directory_fd)
         try:
-            if os.fstat(directory_fd).st_dev != mount_state.st_dev:
-                raise ValueError("The project directory is on an unexpected filesystem")
-            pinned = Path("/proc/self/fd") / str(directory_fd)
-            try:
-                copy = copy_offsite(archive, pinned)
-            except FileExistsError:
-                copy = pinned / archive.name
-            if copy.is_symlink() or not copy.is_file() or file_digest(copy) != file_digest(archive):
-                raise ValueError("The existing independent copy does not match the encrypted recovery point")
-            os.fsync(mount_fd)
-            if not os.path.samestat(mount_state, mount.stat()):
-                raise ValueError("The verified external copy is on a disconnected filesystem")
-        finally:
-            os.close(directory_fd)
-    finally:
-        os.close(mount_fd)
+            copy = copy_offsite(archive, pinned, expected_sha256=digest)
+        except FileExistsError:
+            copy = pinned / archive.name
+        if copy.is_symlink() or not copy.is_file() or file_digest(copy) != digest:
+            raise ValueError("The existing independent copy does not match the encrypted recovery point")
+        os.fsync(parent_fd)
+        if (not os.path.samestat(mount_state, mount.stat())
+                or not os.path.samestat(directory_state, (mount / project_directory).lstat())):
+            raise ValueError("The verified external copy is on a disconnected filesystem")
     return mount / project_directory / copy.name

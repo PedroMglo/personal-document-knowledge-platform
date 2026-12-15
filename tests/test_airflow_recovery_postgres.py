@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -21,7 +22,8 @@ from knowledge.airflow_recovery import (
     copy_to_mount,
     restore,
 )
-from knowledge.backup import file_digest, restore_database_set
+from knowledge.backup import file_digest, pg_environment, restore_database_set
+from scripts import airflow_recovery as recovery_cli
 
 pytestmark = [pytest.mark.integration,
               pytest.mark.skipif(os.environ.get("PDKP_RECOVERY_FIXTURE") != "yes", reason="Two disposable clusters required")]
@@ -127,7 +129,7 @@ def run_dlt(admin, name, state, program, *arguments):
         pytest.fail("Disposable dlt inventory failed:\n" + result.stderr[-2500:])
 
 
-def test_fenced_capture_restore_and_dlt_resume(tmp_path, monkeypatch):
+def test_fenced_capture_restore_and_dlt_resume(tmp_path, monkeypatch, capsys):
     source = os.environ["PDKP_RECOVERY_SOURCE_DSN"]
     target = os.environ["PDKP_RECOVERY_TARGET_DSN"]
     identity_sql = "SELECT system_identifier::text FROM pg_catalog.pg_control_system()"
@@ -142,11 +144,18 @@ def test_fenced_capture_restore_and_dlt_resume(tmp_path, monkeypatch):
             admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
     for cluster in (source, target):
         command(cluster, "CREATE ROLE pdkp_dr_reader NOLOGIN")
+    command(source, "CREATE ROLE pdkp_dr_capture LOGIN BYPASSRLS")
+    command(target, "CREATE ROLE pdkp_dr_capture NOLOGIN")
     command(source, """
         REVOKE ALL ON DATABASE pdkp_dr_home, pdkp_dr_personal FROM PUBLIC;
         GRANT CONNECT ON DATABASE pdkp_dr_home TO pdkp_dr_reader;
     """)
-    command(names[slots["control"]], "CREATE TABLE domains(id text PRIMARY KEY); CREATE TABLE document_routes(id int)")
+    command(names[slots["control"]], """
+        CREATE TABLE domains(id text PRIMARY KEY);
+        CREATE TABLE document_routes(id int);
+        CREATE TABLE webhook_hints(paperless_id bigint, processed_at timestamptz);
+        INSERT INTO webhook_hints VALUES (11,NULL)
+    """)
     command(names[slots["paperless"]], "CREATE TABLE documents_document(id int); INSERT INTO documents_document VALUES (1)")
     command(names[slots["drive_raw"]], (ROOT / "airflow/scripts/sql/001_drive_publications.sql").read_text())
     paths = {name: tmp_path / name for name in MEMBERS}
@@ -169,6 +178,7 @@ def test_fenced_capture_restore_and_dlt_resume(tmp_path, monkeypatch):
         GRANT SELECT ON documents.sources TO pdkp_dr_reader;
         ALTER TABLE documents.sources ENABLE ROW LEVEL SECURITY;
         CREATE POLICY read_fixture ON documents.sources FOR SELECT TO pdkp_dr_reader USING (id > 0);
+        INSERT INTO documents.sources VALUES (-1), (1);
     """)
     for domain in ("home", "personal"):
         (paths[f"airflow_{domain}_index_state"] / "pending.json").write_text(json.dumps({"domain": domain}))
@@ -185,7 +195,29 @@ def test_fenced_capture_restore_and_dlt_resume(tmp_path, monkeypatch):
     key.write_text(os.urandom(32).hex())
     key.chmod(0o600)
     output = tmp_path / "encrypted"
-    dsns = {slot: names[name] for slot, name in slots.items()}
+    grant_profile = ROOT / "airflow/scripts/sql/005_backup_capture_grants.sql"
+    for dbname, dsn in names.items():
+        owner = conninfo_to_dict(dsn)["user"]
+        grant = [
+            "psql", "-X", "-v", f"backup_database={dbname}", "-v", "backup_role=pdkp_dr_capture",
+            "-v", f"object_owners={json.dumps([owner])}", "-f", str(grant_profile),
+        ]
+        subprocess.run(grant, env=pg_environment(dsn, isolated=True), capture_output=True, check=True, timeout=30)
+    dsns = {slot: make_conninfo(**{**conninfo_to_dict(names[name]), "user": "pdkp_dr_capture"})
+            for slot, name in slots.items()}
+    paperless_source = names[slots["paperless"]]
+    command(paperless_source, "CREATE TABLE after_provisioning(id int); INSERT INTO after_provisioning VALUES (8)")
+    large_object, = command(paperless_source, "SELECT lo_from_bytea(0, 'synthetic blob'::bytea)")[0]
+    for statement in (
+        "INSERT INTO documents_document VALUES (3)",
+        "UPDATE documents_document SET id = 3",
+        "DELETE FROM documents_document",
+        "TRUNCATE TABLE documents_document",
+        "CREATE TABLE capture_writes(id int)",
+        f"SELECT lo_unlink({large_object})",
+    ):
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            command(dsns["paperless"], statement)
     segment = aof / "appendonly.aof.1.incr.aof"
     segment.unlink()
     with pytest.raises(ValueError, match="missing or conflicting active segments"):
@@ -234,17 +266,50 @@ def test_fenced_capture_restore_and_dlt_resume(tmp_path, monkeypatch):
     monkeypatch.setattr(subprocess, "run", find_fixture_mount)
     with TemporaryDirectory(prefix="pdkp-independent-", dir=mount) as independent:
         directory = Path(independent)
+        project = directory.name + "/backups"
         with pytest.raises(ValueError, match="filesystem is unavailable"):
-            copy_to_mount(archive, mount, filesystem_uuid="wrong", project_directory=directory.name)
-        copy = copy_to_mount(archive, mount, filesystem_uuid="synthetic-test-filesystem", project_directory=directory.name)
+            copy_to_mount(archive, mount, filesystem_uuid="wrong", project_directory=project)
+        with pytest.raises(ValueError, match="capture receipt"):
+            copy_to_mount(archive, mount, filesystem_uuid="synthetic-test-filesystem",
+                          project_directory=project, expected_sha256="0" * 64)
+        assert not list(directory.iterdir())
+        with pytest.raises(ValueError, match="approved mountpoint"):
+            copy_to_mount(archive, mount, filesystem_uuid="synthetic-test-filesystem",
+                          project_directory=directory.name + "/../backups")
+        (directory / "redirect").symlink_to(tmp_path, target_is_directory=True)
+        with pytest.raises(NotADirectoryError):
+            copy_to_mount(archive, mount, filesystem_uuid="synthetic-test-filesystem",
+                          project_directory=directory.name + "/redirect/backups")
+        assert not (tmp_path / "backups").exists()
+        digest = file_digest(archive)
+        journal = tmp_path / "capture.json"
+        capture_record = {"archive": {"name": archive.name, "sha256": digest},
+                          "released": True, "environment": "dev", "release": RELEASE}
+        journal.write_text(json.dumps(capture_record))
+        with monkeypatch.context() as scoped:
+            scoped.setattr(sys, "argv", ["recovery", "copy-cycle", str(journal), str(output), str(mount),
+                                         "--filesystem-uuid", "synthetic-test-filesystem", "--project-directory", project])
+            recovery_cli.main()
+        copy_receipt = json.loads(capsys.readouterr().out)
+        assert copy_receipt == {"status": "COPY_VERIFIED", "archive": archive.name, "sha256": digest,
+                                "filesystem_uuid": "synthetic-test-filesystem"}
+        assert json.loads(journal.read_text()) == capture_record | {"independent_copy": copy_receipt}
+        copy = directory / "backups" / archive.name
+        assert copy.parent == directory / "backups"
         assert copy_to_mount(archive, mount, filesystem_uuid="synthetic-test-filesystem",
-                             project_directory=directory.name) == copy
+                             project_directory=project) == copy
         assert copy.stat().st_dev != archive.stat().st_dev
         assert file_digest(copy) == file_digest(archive)
         restored_files = tmp_path / "restored"
         with pytest.raises(ValueError, match="separate target cluster"):
             restore(copy, key, tmp_path / "same-cluster", source, target_cluster=source_cluster, release=RELEASE)
-        assert set(restore(copy, key, restored_files, target, target_cluster=target_cluster, release=RELEASE)) == set(names)
+        with pytest.raises(ValueError, match="different Airflow environment"):
+            restore(copy, key, tmp_path / "wrong-environment", target, target_cluster=target_cluster, release=RELEASE,
+                    expected_sha256=digest, environment="prd")
+        assert not (tmp_path / "wrong-environment").exists()
+        assert command(target, "SELECT datname FROM pg_database WHERE datname LIKE 'pdkp_dr_%'") == []
+        assert set(restore(copy, key, restored_files, target, target_cluster=target_cluster, release=RELEASE,
+                           expected_sha256=digest, environment="dev")) == set(names)
 
     assert (restored_files / "paperless_media/original.pdf").read_bytes() == b"synthetic original"
     assert restored_files.stat().st_mode & 0o777 == 0o700
@@ -254,7 +319,16 @@ def test_fenced_capture_restore_and_dlt_resume(tmp_path, monkeypatch):
     for domain in ("home", "personal"):
         pending_file = restored_files / f"airflow_{domain}_index_state/pending.json"
         assert json.loads(pending_file.read_text()) == {"domain": domain}
+    assert command(db_at(target, slots["control"]), "SELECT paperless_id,processed_at FROM webhook_hints") == [
+        (11, None),
+    ]
     assert command(db_at(target, slots["paperless"]), "SELECT id FROM documents_document") == [(1,)]
+    assert command(db_at(target, slots["paperless"]), "SELECT id FROM after_provisioning") == [(8,)]
+    assert command(db_at(target, slots["paperless"]), f"SELECT lo_get({large_object})") == [(b"synthetic blob",)]
+    assert command(db_at(target, slots["home"]), "SELECT id FROM documents.sources ORDER BY id") == [(-1,), (1,)]
+    with psycopg.connect(db_at(target, slots["home"])) as reader:
+        reader.execute("SET ROLE pdkp_dr_reader")
+        assert reader.execute("SELECT id FROM documents.sources").fetchall() == [(1,)]
     with pytest.raises(ValueError, match="archived database name"):
         restore_database_set({restored_files / f"{slots['paperless']}.dump": "unexpected_destination"}, target,
                              target_cluster=target_cluster, preserve_privileges=True)

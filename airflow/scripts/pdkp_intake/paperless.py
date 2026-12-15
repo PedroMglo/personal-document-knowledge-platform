@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+from contextlib import contextmanager
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -75,22 +76,30 @@ class PaperlessArchive:
                    sorted(ids(self.policy.review_tags)), sorted(ids(self.policy.approval_tags))]
         return hashlib.sha256(json.dumps(binding, separators=(",", ":")).encode()).hexdigest()
 
-    def _request(self, method, path, *, read_body=True, **kwargs):
+    @contextmanager
+    def _response(self, method, path, **kwargs):
         try:
             with self._session.request(method, self._base + path, stream=True, allow_redirects=False,
                                        timeout=(10, 30), verify=self._certificate_bundle, **kwargs) as response:
                 if response.status_code != 200 or response.headers.get("X-Api-Version") != "10":
                     raise ArchiveError("Unexpected Paperless API response")
-                if not read_body:
-                    return None
-                body = bytearray()
-                for chunk in response.iter_content(chunk_size=64 * 1024):
-                    if len(body) + len(chunk) > MAX_METADATA_BYTES:
-                        raise ArchiveError("Paperless metadata response exceeded the size limit")
-                    body.extend(chunk)
-                return json.loads(body)
-        except (requests.RequestException, ValueError):
+                yield response
+        except requests.RequestException:
             raise ArchiveError("Paperless response could not be verified") from None
+
+    def _request(self, method, path, *, read_body=True, **kwargs):
+        with self._response(method, path, **kwargs) as response:
+            if not read_body:
+                return None
+            body = bytearray()
+            for chunk in response.iter_content(chunk_size=64 * 1024):
+                if len(body) + len(chunk) > MAX_METADATA_BYTES:
+                    raise ArchiveError("Paperless metadata response exceeded the size limit")
+                body.extend(chunk)
+            try:
+                return json.loads(body)
+            except ValueError:
+                raise ArchiveError("Paperless response could not be verified") from None
 
     @staticmethod
     def prefix(correlation: str) -> str:
@@ -183,6 +192,16 @@ class PaperlessArchive:
             raise ArchiveError("Paperless current document checksum could not be verified")
         return document_id(latest.get("id")), checksum
 
+    def correlated_update(self, doc: dict, correlation: str) -> int | None:
+        matches = [version for version in doc["versions"] if isinstance(version, dict)
+                   and version.get("version_label") == correlation]
+        if not matches:
+            return None
+        version_id, _ = self.latest_version(doc)
+        if len(matches) != 1 or matches[0] is not doc["versions"][0] or version_id == doc["id"]:
+            raise ArchiveError("The correlated Paperless update is ambiguous or no longer current")
+        return version_id
+
     def verify_private_root(self, doc: dict, *, final: bool, new_document: bool):
         owner = self.policy.final_owner_id if final else self.policy.publisher_user_id
         if doc.get("owner") != owner:
@@ -204,7 +223,28 @@ class PaperlessArchive:
         self._request("PATCH", f"/api/documents/{document_id(root_id)}/", read_body=False,
                       json={"owner": self.policy.final_owner_id, "set_permissions": permissions})
 
-    def verify_archive(self, root_id: int):
-        metadata = self._request("GET", f"/api/documents/{document_id(root_id)}/metadata/")
-        if not isinstance(metadata, dict) or metadata.get("has_archive_version") is not True:
-            raise ArchiveError("Paperless did not provide the processed archive")
+    def verify_archive(self, root_id: int, version_id: int, sha256: str, *, correlation: str | None = None):
+        metadata = self._request("GET", f"/api/documents/{document_id(root_id)}/metadata/",
+                                 params={"version": document_id(version_id)})
+        if (not isinstance(metadata, dict) or metadata.get("has_archive_version") is not True
+                or metadata.get("original_checksum") != sha256):
+            raise ArchiveError("Paperless did not provide the processed archive for this version and checksum")
+        if correlation is not None:
+            filename = metadata.get("original_filename")
+            if not isinstance(filename, str) or not filename.startswith(self.prefix(correlation)):
+                raise ArchiveError("The archived filename does not match the saved publication intent")
+
+    def verify_original(self, root_id: int, version_id: int, sha256: str, byte_count: int):
+        if type(byte_count) is not int or byte_count < 1:
+            raise ArchiveError("The receipt lacks the original size")
+        checksum = hashlib.sha256()
+        size = 0
+        path = f"/api/documents/{document_id(root_id)}/download/"
+        with self._response("GET", path, params={"version": document_id(version_id), "original": "true"}) as response:
+            for block in response.iter_content(chunk_size=64 * 1024):
+                size += len(block)
+                if size > byte_count:
+                    raise ArchiveError("The Paperless original exceeded the receipt size")
+                checksum.update(block)
+        if size != byte_count or checksum.hexdigest() != sha256:
+            raise ArchiveError("The Paperless original does not match the receipt")

@@ -14,12 +14,9 @@
 | Ligar um agente | MCP com identidade própria e domínios autorizados |
 | Criar base/roles, trocar modelos ou aplicar migrações | Procedimento administrativo revisto; não é uma operação de importação diária |
 
-O ambiente principal (`main`/`review`/`personal`, porta 18081) usa agora as novas
-bases de produção. O reconciler está ativo, usa a PIF central e a NVIDIA e
-processa apenas documentos autorizados por ACL, tags e política do domínio.
-As bases começaram sem fontes aprovadas; os dados QA não são promovidos.
-`ai-private` (18222) e `ai-generic` (18220) são validações IA QA. Os perfis facilitam
-a consulta do que já existe; não promovem QA nem arrancam serviços ou indexações.
+Os perfis principais (`main`, `review`, `personal`) usam as bases de
+produção. O estado das execuções de ingestão e indexação consulta-se no
+Airflow. Os perfis QA destinam-se aos ensaios e usam serviços próprios.
 
 ## Preparar o cliente local
 
@@ -37,7 +34,7 @@ PDKP_PROFILE=ai-generic make status
 
 `make` sem argumentos mostra ajuda e não altera serviços. `status` faz um pedido
 autenticado de descoberta de domínios, sem inferência. Não certifica produção,
-OCR, PIF ou backup. Perfis e credenciais exigem proprietário atual e modo 0600.
+OCR, execuções de indexação ou backup. Perfis e credenciais exigem proprietário atual e modo 0600.
 
 Se o ficheiro de perfis ainda não existe **nesta instalação com credenciais já
 criadas**, podes gerar apenas as referências:
@@ -64,13 +61,12 @@ para abrir no browser; os perfis usam `127.0.0.1`.
 3. Para apenas arquivar, não é necessário conceder indexação.
 4. Para um domínio já configurado, aplica a política aprovada e remove o veto de
    revisão apenas depois de rever. Informação sensível exige rota restrita própria.
-5. Acompanha a sincronização. A nova configuração AI precisa do binding aprovado,
-   PIF API/worker e gateway local operacionais. Uma tag isolada não cria pipeline.
+5. Acompanha a reconciliação e a indexação no Airflow. O documento precisa de
+   cumprir a política do domínio e a identidade do leitor precisa de acesso.
 6. Revê propostas antes de as usar como conhecimento confirmado.
 
-O perfil `indexing` e os bindings já estão ativos nesta produção. O sync legado
-foi parado; o percurso diário usa só a PIF central. Não executar os
-scripts `e2e_*` como importação diária; são ferramentas de ensaio com dados e destinos próprios.
+Os scripts `e2e_*` usam dados e destinos QA. Para a instalação e os
+procedimentos operacionais, consulta o [runbook](../airflow/docs/runbook.md).
 
 ## Pesquisar e perguntar
 
@@ -146,7 +142,7 @@ Obtém a configuração sem copiar o valor do token para o JSON:
 Integra o objeto `mcpServers` na configuração do cliente MCP compatível. O comando
 aponta para o Python do projeto e para `mcp-stdio`: ao arrancar, lê a credencial
 privada e passa ao servidor só a configuração necessária à API. Não fornece DSNs,
-password Paperless ou credenciais do writer PIF. O processo do agente na estação
+password Paperless ou credenciais de escrita dos DAGs. O processo do agente na estação
 precisa de poder ler o ficheiro privado; não partilhes o token com outros agentes.
 
 As ferramentas permitem descobrir domínios, pesquisar, consultar fontes, inventário,
@@ -162,7 +158,7 @@ Consulta [TAILSCALE.md](TAILSCALE.md). O IAM global não é uma dependência atu
 
 No portal usa **Sair**; o token introduzido fica apenas na memória da página.
 Confirma o perfil com `make links` quando apareçam dados inesperados. Não confundas
-password Paperless, token Knowledge e credenciais PIF.
+password Paperless, token Knowledge e credenciais dos DAGs.
 
 | Resultado | Próximo passo |
 |---|---|
@@ -170,7 +166,7 @@ password Paperless, token Knowledge e credenciais PIF.
 | HTTP 403 | Domínio/escopo/fonte sem autorização; não contornar com um token mais amplo |
 | HTTP 404 | Objeto, rota ou capacidade indisponível no perfil escolhido |
 | HTTP 503 | Dependência/modelo local ou fonte indisponível; sem fallback cloud |
-| Pesquisa sem resultados | Rever OCR, aprovação, vetos, fonte atual e entrega PIF; não reimportar cegamente |
+| Pesquisa sem resultados | Rever OCR, aprovação, vetos, fonte atual e publicação da geração Airflow; não reimportar cegamente |
 
 Backups, atualizações, diagnóstico aprofundado e arranque aprovado estão em
 [OPERATIONS.md](OPERATIONS.md), [BACKUP_RESTORE.md](BACKUP_RESTORE.md) e

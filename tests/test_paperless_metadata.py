@@ -5,9 +5,7 @@ import copy
 import httpx
 import pytest
 
-from knowledge.config import Registry
 from knowledge.paperless import Paperless, SourceUnavailable
-from knowledge.pif_sync import missing_required_archive
 
 DETAIL = {"id": 1, "title": "Synthetic", "content": "Texto sintético", "tags": [], "owner": 1, "modified": "fixed"}
 
@@ -39,8 +37,6 @@ def test_archive_flag_comes_from_authenticated_metadata_not_detail(archive):
         doc = reader.get_document(1, {})
         assert doc.raw["has_archive_version"] is archive
         assert "unneeded_private_field" not in doc.raw
-        domain = Registry.load("config/domains.ai.example.yaml").domain("home")
-        assert missing_required_archive(domain, [doc]) == ([] if archive else [doc])
         assert calls == ["/api/documents/1/", "/api/documents/1/metadata/"]
     finally:
         reader.close()

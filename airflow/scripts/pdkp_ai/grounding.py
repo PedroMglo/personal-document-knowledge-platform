@@ -1,4 +1,4 @@
-"""Pure domain grounding policy, vendored unchanged in the approved PIF wheel."""
+"""Ground typed extraction results in their source documents."""
 
 from __future__ import annotations
 

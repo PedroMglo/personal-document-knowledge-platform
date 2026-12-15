@@ -1,6 +1,6 @@
 UV_CACHE_DIR ?= /tmp/pdkp-uv
 export UV_CACHE_DIR
-.PHONY: help git-hooks profiles links status portal-token production-status renew-pif-credentials diagrams docs-check setup qa-pif-env validate test lint preflight lab-up lab-down lab-import lab-test lab-restore lab-serve model sync sync-local serve mcp runtime-lock
+.PHONY: help git-hooks profiles links status portal-token production-status diagrams docs-check setup validate test lint preflight lab-up lab-down lab-import lab-test lab-serve model serve mcp runtime-lock
 help:
 	@python3 scripts/repository_help.py
 git-hooks:
@@ -15,18 +15,14 @@ portal-token:
 	.venv/bin/python -m knowledge.operator portal-token
 production-status:
 	.venv/bin/python -m scripts.production_status
-renew-pif-credentials:
-	.venv/bin/python -m scripts.renew_pif_credentials
 diagrams:
 	.venv/bin/python scripts/render_architecture.py
 docs-check:
 	.venv/bin/python scripts/check_docs.py
 setup:
-	uv sync --extra dev --extra embeddings --extra pif --locked
-qa-pif-env:
-	uv pip install --python .venv/bin/python -r requirements.qa-pif.txt
+	uv sync --extra dev --extra embeddings --locked
 runtime-lock:
-	uv export --locked --extra pif --extra embeddings --no-dev --no-emit-project --format requirements.txt --output-file deploy/requirements.runtime.txt >/dev/null
+	uv export --locked --extra embeddings --no-dev --no-emit-project --format requirements.txt --output-file deploy/requirements.knowledge-airflow.txt >/dev/null
 preflight:
 	python3 scripts/preflight.py
 validate:
@@ -34,7 +30,7 @@ validate:
 test:
 	.venv/bin/pytest -q --tb=no -m 'not integration'
 lint:
-	.venv/bin/ruff check src scripts tests processors/home_ai/pif_home_ai processors/document_ai/pif_document_ai
+	.venv/bin/ruff check src scripts tests
 lab-up:
 	.venv/bin/python -m scripts.lab_bootstrap
 lab-down:
@@ -45,14 +41,8 @@ lab-import:
 	.venv/bin/python -m scripts.lab_paperless
 lab-test:
 	PDKP_LAB_DB=yes PDKP_E2E=yes .venv/bin/pytest -q --tb=no
-lab-restore:
-	.venv/bin/python -m scripts.lab_full_restore
 lab-serve:
 	.venv/bin/python -m scripts.lab_run knowledge serve
-sync:
-	.venv/bin/knowledge sync --mode pif
-sync-local:
-	.venv/bin/knowledge sync --mode local
 serve:
 	.venv/bin/knowledge serve
 mcp:

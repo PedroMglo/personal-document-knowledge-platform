@@ -1,146 +1,126 @@
-"""Read-only daily operation status. Never submits jobs or loads an AI model."""
+"""Read local service health and the latest Airflow deployment and backup receipts."""
 
-import hashlib
+import argparse
 import json
+import re
 import subprocess
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
 
+from knowledge.db import ROOT
 from knowledge.inference_relay import MODELS
-from scripts.production_databases import DIRECTORY
+from scripts.airflow_production_evidence import DAGS, check_deployment
+
+DIRECTORY = ROOT / "local/production"
+MANAGER_RECEIPT = Path.home() / "Projects/Airflow-Management/.local/environments/prd/deployments/current.json"
+ARCHIVE_NAME = re.compile(r"pdkp-(\d{8}T\d{12}Z)\.enc")
+DIGEST = re.compile(r"[a-f0-9]{64}")
 
 
-def key_custody():
-    path = DIRECTORY / "key-custody.private.json"
-    confirmed = path.exists() and json.loads(path.read_text()).get("production", {}).get("confirmed_by_owner") is True
-    return "OWNER_CONFIRMED_PRODUCTION" if confirmed else "OWNER_CONFIRMATION_PENDING"
+def deployment_status(path):
+    try:
+        if path.is_symlink():
+            raise ValueError("The deployment receipt must be a regular file")
+        receipt = json.loads(path.read_bytes())
+        release = next(project["commit"] for project in receipt["projects"] if project["id"] == "pdkp")
+        check_deployment(receipt, release)
+    except (OSError, KeyError, TypeError, ValueError, StopIteration) as error:
+        return {"ready": False, "error_code": type(error).__name__}
+    return {"ready": True, "release": release, "dag_ids": list(DAGS)}
 
 
-def backup_status():
-    pointer = DIRECTORY / "daily-backups/latest.private.json"
-    if not pointer.exists():
-        return {"daily": "NOT_YET_CONFIGURED", "external_mounted": Path("/mnt/sdisk-ssd-ext").is_mount(),
-                "independent_key_custody": key_custody()}
-    directory = Path(json.loads(pointer.read_text())["directory"])
-    if directory.parent != DIRECTORY / "daily-backups":
-        raise ValueError("Invalid backup status reference")
-    journal = directory / "maintenance.private.json"
-    value = json.loads(journal.read_text())
-    return {"daily": value["status"], "restart_required": value.get("restart_required", False),
-            "offsite_verified": value.get("offsite_verified", False),
-            "hours_since_update": round((datetime.now(timezone.utc) - datetime.strptime(directory.name, "%Y%m%dT%H%M%S%fZ").replace(tzinfo=timezone.utc)).total_seconds() / 3600, 2),
-            "external_mounted": Path("/mnt/sdisk-ssd-ext").is_mount(),
-            "independent_key_custody": key_custody()}
+def backup_status(path, release, *, now=None):
+    if path.is_symlink() or not path.is_file():
+        return {"ready": False, "daily": "NOT_CONFIGURED"}
+    record = json.loads(path.read_bytes())
+    if record.get("released") is not True:
+        return {"ready": False, "daily": "RECOVERY_PENDING"}
+    archive = record.get("archive") or {}
+    name, sha256 = archive.get("name", ""), archive.get("sha256", "")
+    match = ARCHIVE_NAME.fullmatch(name)
+    if not match or not DIGEST.fullmatch(sha256):
+        return {"ready": False, "daily": "CAPTURE_UNVERIFIED"}
+    if not release or record.get("release") != release or record.get("environment") != "prd":
+        return {"ready": False, "daily": "DEPLOYMENT_SCOPE_MISMATCH"}
+    copy = record.get("independent_copy") or {}
+    if (copy.get("status"), copy.get("archive"), copy.get("sha256")) != ("COPY_VERIFIED", name, sha256) or not copy.get(
+        "filesystem_uuid"
+    ):
+        return {"ready": False, "daily": "COPY_PENDING"}
+    captured = datetime.strptime(match[1], "%Y%m%dT%H%M%S%fZ").replace(tzinfo=UTC)
+    age = ((now or datetime.now(UTC)) - captured).total_seconds() / 3600
+    ready = 0 <= age <= 48
+    result = {"ready": ready, "daily": "PASS" if ready else "CAPTURE_TIME_OUTSIDE_WINDOW",
+              "release": release, "archive": name, "hours_since_capture": round(age, 2),
+              "offsite_verified": True}
+    if pending := record.get("pending_copies"):
+        result["pending_independent_copies"] = len(pending)
+    return result
 
 
-def coordinator_status():
-    path = DIRECTORY / "maintenance-operation.private.json"
-    if not path.exists():
-        return {"ready": False, "status": "NOT_CONFIGURED"}
-    value = json.loads(path.read_text())
-    complete = value.get("recovery_complete") is True and not value.get("reconciler_restart_required")
-    return {"ready": complete and value.get("status") == "PASS", "status": value.get("status"),
-            "recovery_complete": complete, "native_protocol": value.get("native_protocol")}
+def command_output(*args):
+    try:
+        result = subprocess.run(args, capture_output=True, text=True, timeout=10)
+        return result.stdout if result.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
 
 
-def credential_status():
-    refs_path = DIRECTORY / "pif-credential-refs.private.json"
-    if refs_path.exists():
-        refs = json.loads(refs_path.read_text())["roles"]
-        remaining = []
-        for role in refs.values():
-            directory = Path(role["host_directory"])
-            token = directory / "token"
-            assert token.is_file() and not token.is_symlink() and token.stat().st_mode & 0o077 == 0
-            metadata = json.loads((directory / "profile.json").read_text())
-            expires = metadata["expires_at"]
-            expiry = datetime.fromtimestamp(expires, timezone.utc) if isinstance(expires, (int, float)) else datetime.fromisoformat(expires.replace("Z", "+00:00"))
-            remaining.append((expiry - datetime.now(timezone.utc)).total_seconds() / 3600)
-        return {"ready": len(remaining) == 4 and min(remaining) >= 24, "profiles": len(remaining),
-                "minimum_remaining_hours": round(min(remaining), 1), "authority": "PIF_OWNER_STABLE_ROLE_DIRECTORIES",
-                "renewal_required_within_24h": min(remaining) < 24}
-    path = DIRECTORY / "pif-identities/metadata.private.json"
-    if not path.exists():
-        return {"ready": False, "profiles": 0}
-    profiles = json.loads(path.read_text())["profiles"]
-    assert set(profiles) == {domain + "." + role for domain in ["home", "personal"] for role in ["runner", "verifier"]}
-    remaining = []
-    for profile in profiles.values():
-        token = path.parent / profile["file"]
-        assert token.parent == path.parent and token.is_file() and not token.is_symlink() and token.stat().st_mode & 0o077 == 0
-        remaining.append((datetime.fromisoformat(profile["expires_at"]) - datetime.now(timezone.utc)).total_seconds() / 3600)
-    return {"ready": min(remaining) >= 24, "profiles": len(profiles),
-            "minimum_remaining_hours": round(min(remaining), 1), "renewal_required_within_24h": min(remaining) < 24}
+def service_status(client):
+    services = {}
+    for name, url, expected in (
+        ("paperless", "http://127.0.0.1:18080/accounts/login/", 200),
+        ("knowledge_api", "http://127.0.0.1:18081/healthz", 200),
+        ("mcp_authentication_boundary", "http://127.0.0.1:18082/mcp", 401),
+    ):
+        try:
+            response = client.get(url)
+            services[name] = {"http_status": response.status_code, "ready": response.status_code == expected}
+        except httpx.HTTPError as error:
+            services[name] = {"ready": False, "error_code": type(error).__name__}
+    return services
+
+
+def model_status(client):
+    try:
+        version = client.get("http://127.0.0.1:11435/api/version").raise_for_status().json()["version"]
+        tags = client.get("http://127.0.0.1:11435/api/tags").raise_for_status().json()["models"]
+        installed = {row["name"]: row["digest"] for row in tags}
+        return {"ready": version == "0.24.0" and installed == MODELS, "runtime": version,
+                "models_pinned": len(installed)}
+    except (httpx.HTTPError, KeyError, ValueError) as error:
+        return {"ready": False, "error_code": type(error).__name__}
 
 
 def main():
-    result = {"services": {}, "inference_executed": False}
-    with httpx.Client(trust_env=False, follow_redirects=False, timeout=5) as client:
-        for name, url, expected in [
-            ("paperless", "http://127.0.0.1:18080/accounts/login/", 200),
-            ("knowledge_api", "http://127.0.0.1:18081/healthz", 200),
-            ("mcp_authentication_boundary", "http://127.0.0.1:18082/mcp", 401),
-            ("central_pif_readiness", "https://pif.tailbdd92e.ts.net/health/ready", 200),
-        ]:
-            try:
-                response = client.get(url)
-                result["services"][name] = {"http_status": response.status_code, "ready": response.status_code == expected}
-            except httpx.HTTPError as exc:
-                result["services"][name] = {"ready": False, "error_code": type(exc).__name__}
-        try:
-            version = client.get("http://127.0.0.1:11435/api/version")
-            version.raise_for_status()
-            tags = client.get("http://127.0.0.1:11435/api/tags")
-            tags.raise_for_status()
-            installed = {row["name"]: row["digest"] for row in tags.json()["models"]}
-            result["local_models"] = {"ready": version.json()["version"] == "0.24.0" and installed == MODELS,
-                                      "runtime": version.json()["version"], "models_pinned": len(installed)}
-        except (httpx.HTTPError, KeyError, ValueError) as exc:
-            result["local_models"] = {"ready": False, "error_code": type(exc).__name__}
-    active = subprocess.run(["docker", "ps", "--format", "{{.Names}}"], capture_output=True, text=True, timeout=10)
-    result["reconciler"] = "RUNNING" if active.returncode == 0 and "pdkp-production-reconciler-1" in active.stdout.splitlines() else "STOPPED_OR_UNAVAILABLE"
-    gpu = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total,memory.used", "--format=csv,noheader,nounits"],
-                         capture_output=True, text=True, timeout=10)
-    result["nvidia_available"] = gpu.returncode == 0 and bool(gpu.stdout.strip())
-    result["backup"] = backup_status()
-    result["backup_coordinator"] = coordinator_status()
-    maintenance = json.loads((DIRECTORY / "maintenance-plan.private.json").read_text())
-    if maintenance.get("version") == 2:
-        from scripts.pif_backup_contract import validate
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--deployment-receipt", type=Path, default=MANAGER_RECEIPT)
+    parser.add_argument("--backup-journal", type=Path, default=DIRECTORY / "airflow-backup.json")
+    args = parser.parse_args()
+    deployment = deployment_status(args.deployment_receipt)
+    backup = backup_status(args.backup_journal, deployment.get("release"))
 
-        try:
-            validate(maintenance, require_trusted=True)
-            result["backup_maintenance_contract"] = {"ready": True, "protocol": maintenance["native_protocol"]}
-        except (AssertionError, OSError, ValueError):
-            result["backup_maintenance_contract"] = {"ready": False, "protocol": maintenance["native_protocol"]}
-    else:
-        result["backup_maintenance_contract"] = {"ready": (
-            hashlib.sha256(Path(maintenance["native_script"]).read_bytes()).hexdigest() == maintenance["native_sha256"]
-            and hashlib.sha256((DIRECTORY.parents[1] / "scripts/daily_production_backup.py").read_bytes()).hexdigest() == maintenance["callback_sha256"])}
-    result["pif_credentials"] = credential_status()
-    for key, unit in [("backup_timer", "pdkp-backup.timer"), ("pif_rotation_timer", "pif-identity-rotation.timer")]:
-        timer = subprocess.run(["systemctl", "--user", "show", unit, "--property=ActiveState", "--property=UnitFileState"],
-                               capture_output=True, text=True, timeout=10)
-        properties = dict(line.split("=", 1) for line in timer.stdout.splitlines() if "=" in line)
-        result[key] = {"active": properties.get("ActiveState") == "active", "enabled": properties.get("UnitFileState") == "enabled"}
-    complete = (all(value["ready"] for value in result["services"].values()) and result["local_models"]["ready"]
-                and result["nvidia_available"] and result["reconciler"] == "RUNNING"
-                and result["backup"]["daily"] == "PASS" and result["backup"].get("hours_since_update", 999) <= 48
-                and not result["backup"].get("restart_required") and result["pif_credentials"]["ready"]
-                and result["backup_timer"]["active"] and result["backup_timer"]["enabled"])
-    complete = complete and result["backup_maintenance_contract"]["ready"]
-    complete = complete and result["backup_coordinator"]["ready"]
-    complete = complete and all(result["pif_rotation_timer"].values())
-    result["status"] = "READY" if complete else "ACTION_REQUIRED"
-    print(json.dumps(result, ensure_ascii=False, indent=2))
-    raise SystemExit(0 if complete else 2)
+    with httpx.Client(trust_env=False, follow_redirects=False, timeout=5) as client:
+        services, models = service_status(client), model_status(client)
+    gpu = command_output("nvidia-smi", "--query-gpu=name", "--format=csv,noheader").strip()
+    timer = command_output("systemctl", "--user", "show", "pdkp-backup.timer",
+                           "--property=ActiveState", "--property=UnitFileState")
+    properties = dict(line.split("=", 1) for line in timer.splitlines() if "=" in line)
+    timer_ready = properties.get("ActiveState") == "active" and properties.get("UnitFileState") == "enabled"
+    complete = (deployment["ready"] and backup["ready"] and models["ready"] and bool(gpu)
+                and timer_ready and all(value["ready"] for value in services.values()))
+    print(json.dumps({"status": "READY" if complete else "ACTION_REQUIRED",
+                      "services": services, "local_models": models, "nvidia_available": bool(gpu),
+                      "deployment": deployment, "backup": backup, "backup_timer_ready": timer_ready,
+                      "inference_executed": False}, indent=2))
+    return 0 if complete else 2
 
 
 if __name__ == "__main__":
     try:
-        main()
-    except Exception as exc:
-        print(json.dumps({"status": "UNAVAILABLE", "error_code": type(exc).__name__, "inference_executed": False}))
+        raise SystemExit(main())
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print(json.dumps({"status": "UNAVAILABLE", "error_code": type(error).__name__, "inference_executed": False}))
         raise SystemExit(1) from None

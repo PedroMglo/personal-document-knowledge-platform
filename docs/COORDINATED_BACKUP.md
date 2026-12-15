@@ -1,7 +1,7 @@
 # Callback de backup coordenado — operação Knowledge
 
 Contrato PIF: `pif-coordinated-backup/1`, manifesto
-[`pif/backup-callback/v1`](../contracts/pif-maintenance-callback-v1.schema.json).
+`pif/backup-callback/v1` (`contracts/pif-maintenance-callback-v1.schema.json`, na revisão histórica).
 É uma CLI local do owner PIF. API, worker, registry, control DB, lock e leases
 continuam na PIF; Knowledge não recebe as suas credenciais de controlo.
 

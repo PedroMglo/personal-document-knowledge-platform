@@ -28,6 +28,23 @@ class GPUReceipt:
     vram_bytes: int
 
 
+def extraction_request(*, instructions: str, text: str, physical_page: int, schema: dict) -> dict:
+    return {
+        "model": CHAT_MODEL, "stream": False, "think": False, "format": schema,
+        "messages": [
+            {"role": "system", "content": instructions},
+            {"role": "user", "content": json.dumps({"physical_page": physical_page, "text": text}, ensure_ascii=False)},
+        ],
+        "options": {"temperature": 0, "num_ctx": 6144, "num_predict": 1600},
+    }
+
+
+def embedding_request(texts: list[str]) -> dict:
+    if not 1 <= len(texts) <= MAX_EMBEDDING_BATCH:
+        raise ValueError("The GPU embedding batch size is outside the configured bounds")
+    return {"model": EMBEDDING_MODEL, "input": texts, "truncate": False, "options": {"num_ctx": 6144}}
+
+
 class RelayConnection(http.client.HTTPConnection):
     def __init__(self, path: Path, relay_uid: int, timeout: int):
         super().__init__("localhost", timeout=timeout)
@@ -118,15 +135,9 @@ class PrivateGPU:
         return result, GPUReceipt(model, revision, checksum, vram)
 
     def extract(self, *, instructions: str, text: str, physical_page: int, schema: dict):
-        answer, proof = self._infer("/api/chat", {
-            "model": CHAT_MODEL, "stream": False, "think": False, "format": schema,
-            "messages": [
-                {"role": "system", "content": instructions},
-                {"role": "user", "content": json.dumps({"physical_page": physical_page, "text": text},
-                                                       ensure_ascii=False)},
-            ],
-            "options": {"temperature": 0, "num_ctx": 6144, "num_predict": 1600},
-        })
+        answer, proof = self._infer("/api/chat", extraction_request(
+            instructions=instructions, text=text, physical_page=physical_page, schema=schema,
+        ))
         if answer.get("done") is not True or answer.get("done_reason") != "stop":
             raise PrivateInferenceUnavailable("The private model did not complete its structured response")
         message = answer.get("message")
@@ -138,12 +149,7 @@ class PrivateGPU:
             raise PrivateInferenceUnavailable("The private model did not return documentary JSON") from None
 
     def embed(self, texts: list[str]):
-        if not 1 <= len(texts) <= MAX_EMBEDDING_BATCH:
-            raise ValueError("The GPU embedding batch size is outside the configured bounds")
-        answer, proof = self._infer("/api/embed", {
-            "model": EMBEDDING_MODEL, "input": texts, "truncate": False,
-            "options": {"num_ctx": 6144},
-        })
+        answer, proof = self._infer("/api/embed", embedding_request(texts))
         vectors = answer.get("embeddings")
         if not isinstance(vectors, list) or len(vectors) != len(texts):
             raise PrivateInferenceUnavailable("The private model returned an incomplete embedding batch")

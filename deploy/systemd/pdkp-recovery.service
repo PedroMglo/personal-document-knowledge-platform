@@ -1,16 +1,15 @@
 [Unit]
-Description=Recover interrupted Personal Knowledge maintenance
-After=pif-api.service pif-worker.service
+Description=Recover interrupted Personal Knowledge Airflow maintenance
 OnFailure=pdkp-backup-alert.service
-ConditionPathIsDirectory=%h/_projects/personal-document-knowledge-platform/local/production
 
 [Service]
 Type=oneshot
-RemainAfterExit=true
 WorkingDirectory=%h/_projects/personal-document-knowledge-platform
-ExecStart=%h/_projects/personal-document-knowledge-platform/.venv/bin/python -m scripts.run_daily_backup --recover
-TimeoutStartSec=5m
-TimeoutStopSec=120
+Environment=PYTHONPATH=%h/_projects/personal-document-knowledge-platform/src
+EnvironmentFile=%h/_projects/personal-document-knowledge-platform/local/production/airflow-backup.env
+ExecStart=%h/_projects/personal-document-knowledge-platform/.venv/bin/python -m scripts.airflow_recovery resume ${PDKP_RECOVERY_MANIFEST} --journal ${PDKP_BACKUP_JOURNAL}
+TimeoutStartSec=16m
+TimeoutStopSec=120s
 NoNewPrivileges=true
 UMask=0077
 

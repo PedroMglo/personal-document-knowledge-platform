@@ -9,7 +9,8 @@ from sources.pdkp_paperless_inventory import source_scope
 
 from .build_routes import LOAD_ID
 from .index_activation import catalog, connect
-from .paperless_pages import ObservationChanged, PagePolicy
+from .paperless_pages import PagePolicy
+from .verified_scan import current_scan
 
 
 @dataclass(frozen=True)
@@ -36,13 +37,7 @@ def select_work(*, policy: dict, database: dict, control_database: dict, control
     with closing(connect(database, scope.database)) as domain:
         domain.set_session(readonly=True, isolation_level="REPEATABLE READ")
         with domain, domain.cursor() as cursor:
-            cursor.execute("""
-                SELECT scan_load_id FROM pdkp_models.paperless_current_scan
-                WHERE domain_id=%s AND route_revision=%s AND processing_profile=%s AND policy_sha256=%s
-            """, (scope.domain_id, scope.route_revision, scope.processing_profile, scope.policy_hash))
-            scans = cursor.fetchall()
-            if len(scans) != 1 or scans[0]["scan_load_id"] not in load_ids:
-                raise ObservationChanged("The verified inventory is no longer current")
+            scan = current_scan(cursor, scope, load_ids)
             cursor.execute("""
                 SELECT route.paperless_id, route.status, route.source_load_id,
                        route.content_fingerprint, route.metadata_revision,
@@ -54,7 +49,7 @@ def select_work(*, policy: dict, database: dict, control_database: dict, control
                 LEFT JOIN ingestion.index_publications AS receipt ON receipt.batch_id=source.index_batch_id
                 WHERE route.domain_id=%s AND route.scan_load_id=%s AND route.status IN ('ready','revoked')
                 ORDER BY route.paperless_id
-            """, (scope.domain_id, scans[0]["scan_load_id"]))
+            """, (scope.domain_id, scan["scan_load_id"]))
             routes = cursor.fetchall()
     with closing(connect(control_database, control_database_name)) as control:
         control.set_session(readonly=True, isolation_level="REPEATABLE READ")

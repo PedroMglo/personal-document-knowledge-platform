@@ -19,7 +19,6 @@ Documentação e desenvolvimento:
   make test        Testes unitários
   make lint        Verificação estática
   make setup       Preparar dependências locais pelo lockfile
-  make qa-pif-env  Suplemento do venv para os ensaios com a CLI PIF congelada
 
 README.md explica o fluxo diário. docs/PAPERLESS_GUIDE.md explica as etiquetas.
 Comandos lab-* são ferramentas de ensaio; não são o arranque da instalação pessoal.

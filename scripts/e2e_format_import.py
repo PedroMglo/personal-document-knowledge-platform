@@ -15,7 +15,7 @@ from email.message import EmailMessage
 import httpx
 from PIL import Image
 
-from scripts.e2e_pif_prepare import save
+from knowledge.airflow_backup_cycle import write_journal
 from scripts.lab_env import ROOT
 from scripts.qa_guard import require_legacy_archive_available
 
@@ -75,7 +75,7 @@ def main():
                 response = client.post("/api/documents/post_document/", data={"title": title},
                                        files={"document": ("synthetic." + extension, body, mime)})
                 if response.status_code != 200:
-                    save(DIRECTORY / (extension + ".upload.private.json"), {"status": response.status_code, "body": response.text})
+                    write_journal(DIRECTORY / (extension + ".upload.private.json"), {"status": response.status_code, "body": response.text})
                     results[extension] = {"status": "FAIL", "stage": "upload", "http_status": response.status_code}
                     continue
                 task_id = response.json()
@@ -88,7 +88,7 @@ def main():
                     if time.monotonic() > deadline:
                         raise RuntimeError("Synthetic format task deadline exceeded")
                     time.sleep(1)
-                save(DIRECTORY / (extension + ".task.private.json"), task)
+                write_journal(DIRECTORY / (extension + ".task.private.json"), task)
                 if task["status"] != "success":
                     error = str(task.get("result_data", {}).get("error_message", ""))
                     converter_unavailable = extension == "eml" and "converting email to PDF" in error and "Connection refused" in error
@@ -116,8 +116,8 @@ def main():
                                   "original_hash_matches": True, "searchable_text": True,
                                   "pdf_archive_available": archive_pdf, "reader_denied": True,
                                   "retained_unapproved": True, "pif_ai_processing_tested": False}
-            save(DIRECTORY / "result.json", {"synthetic_only": True, "formats": results})
-    save(DIRECTORY / "result.json", {"synthetic_only": True, "formats": results})
+            write_journal(DIRECTORY / "result.json", {"synthetic_only": True, "formats": results})
+    write_journal(DIRECTORY / "result.json", {"synthetic_only": True, "formats": results})
     print(json.dumps({"synthetic_only": True, "formats": results}), flush=True)
     assert all(results[name]["status"] == "PASS" for name in options.formats)
 
@@ -129,6 +129,6 @@ if __name__ == "__main__":
         import traceback
 
         DIRECTORY.mkdir(mode=0o700, exist_ok=True)
-        save(DIRECTORY / "error.private.json", {"type": type(exc).__name__, "traceback": traceback.format_exc()})
+        write_journal(DIRECTORY / "error.private.json", {"type": type(exc).__name__, "traceback": traceback.format_exc()})
         print(json.dumps({"status": "FAILED", "error_type": type(exc).__name__, "details": "private"}), flush=True)
         raise SystemExit(1)

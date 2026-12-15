@@ -4,7 +4,7 @@ Delta sobre a [extensão v2](PIF_ONBOARDING_V2.md), em resposta à revisão est�
 independente PIF. **Código preparado, não aplicado; serviços reais não consultados.**
 P1/P2/P3 e commits/push continuam sem autorização.
 
-[Manifesto v3](../contracts/pif-onboarding-v3/manifest.json), SHA-256
+Manifesto v3 (`contracts/pif-onboarding-v3/manifest.json`, na revisão histórica), SHA-256
 `e301e11f2dfbb3a42b8379084805400d5a5770d62fcc7c7821689d9612fc2416`.
 O manifesto v2 e os seus oito ficheiros permanecem byte a byte iguais. Os doze
 datasets, schemas, mappings, templates e releases não mudaram. Não se pede nova

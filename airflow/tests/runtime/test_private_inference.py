@@ -12,6 +12,7 @@ from pdkp_ai.extraction_contracts import SCHEMAS, extraction_contract
 from pdkp_ai.model_policy import CHAT_MODEL, EMBEDDING_DIMENSIONS, EMBEDDING_MODEL, MODELS
 from pdkp_ai.private_gateway import PrivateGPU, PrivateInferenceUnavailable
 from pdkp_knowledge.enrich_pages import enrich_pages, process_source
+from pdkp_knowledge.index_progress import IndexProgress
 from pdkp_knowledge.paperless_pages import (
     ObservationChanged,
     ObservedDocument,
@@ -152,16 +153,64 @@ class PrivateInferenceTest(unittest.TestCase):
         observation = ObservedDocument("personal", uuid4(), 11, 12, source.fingerprint, source.metadata_revision,
                                        scope.policy_hash, 1, scope.processing_profile, "ready")
         reader = Mock(spec=PaperlessReader)
-        reader.authorized_document.side_effect = [source, source, None]
+        reader.authorized_document.side_effect = [source, source, source, None]
         self.ollama.chat_content = {"claims": [{**CLAIM, "evidence": {**CLAIM["evidence"], "page": 1}}]}
         with self.assertRaises(ObservationChanged):
             process_source(reader, scope, observation, source_uuid=SOURCE_ID, execution_id=uuid4(),
                            page_policy=PagePolicy(), scratch=self.path.parent, pdf_python=Path(sys.executable),
                            gpu=self.connection())
-        self.assertEqual(reader.authorized_document.call_count, 3)
+        self.assertEqual(reader.authorized_document.call_count, 4)
         self.assertTrue(any(op == "/api/chat" for op, _ in self.ollama.calls))
-        self.assertTrue(any(op == "/api/embed" and isinstance(data.get("input"), list)
-                            for op, data in self.ollama.calls))
+        self.assertFalse(any(op == "/api/embed" and isinstance(data.get("input"), list)
+                             for op, data in self.ollama.calls))
+
+    def test_long_document_resumes_validated_extractions_and_embeddings(self):
+        source = fixture_pages("personal").source
+        pages = [f"Página sintética {number}. {TEXT}" + (" termo" * 138 if number <= 61 else "")
+                 for number in range(1, 84)]
+        windows = page_windows(pages, source, SOURCE_ID, PagePolicy(chunk_size=800), "archive", "3" * 64)
+        prepared = PreparedPages(source, SOURCE_ID, "archive", "3" * 64, 83, windows)
+        self.assertEqual(len(prepared.windows), 144)
+        gateway = self.connection()
+        state = self.path.parent / "delivery"
+        original_extract = gateway.extract
+        original_embed = gateway.embed
+        extracts, embeddings = [], []
+
+        def extract(**kwargs):
+            if len(extracts) == 72:
+                raise PrivateInferenceUnavailable("Fixture paused during extraction")
+            extracts.append(kwargs["physical_page"])
+            self.ollama.chat_content = {"claims": []}
+            return original_extract(**kwargs)
+
+        with patch.object(gateway, "extract", side_effect=extract):
+            with self.assertRaisesRegex(PrivateInferenceUnavailable, "paused during extraction"):
+                enrich_pages(prepared, uuid4(), gateway, progress=IndexProgress(state))
+        self.assertEqual(len(extracts), 72)
+
+        def embed(texts):
+            if embeddings:
+                raise PrivateInferenceUnavailable("Fixture paused during embedding")
+            embeddings.append(len(texts))
+            return original_embed(texts)
+
+        with patch.object(gateway, "extract", wraps=original_extract) as resumed_extract, patch.object(
+            gateway, "embed", side_effect=embed,
+        ):
+            with self.assertRaisesRegex(PrivateInferenceUnavailable, "paused during embedding"):
+                enrich_pages(prepared, uuid4(), gateway, progress=IndexProgress(state))
+        self.assertEqual(resumed_extract.call_count, 72)
+        self.assertEqual(embeddings, [32])
+
+        with patch.object(gateway, "extract", wraps=original_extract) as recovered_extract, patch.object(
+            gateway, "embed", wraps=original_embed,
+        ) as recovered_embed:
+            result = enrich_pages(prepared, uuid4(), gateway, progress=IndexProgress(state))
+        recovered_extract.assert_not_called()
+        self.assertEqual([len(call.args[0]) for call in recovered_embed.call_args_list], [32, 32, 32, 16])
+        self.assertEqual({row.window.physical_page for row in result.windows}, set(range(1, 84)))
+        self.assertEqual(len(result.windows), 144)
 
     def test_airflow_bundle_contracts_match_existing_documentary_contracts(self):
         root = Path(__file__).resolve().parents[3]

@@ -5,11 +5,17 @@ import os
 import re
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory, mkdtemp
 
+import psycopg2
 import yaml
+from psycopg2.extras import RealDictCursor
 from sources.pdkp_paperless_inventory import source_scope
+
+from .paperless_pages import ScanSuperseded
+from .verified_scan import current_scan
 
 REQUIRED_DBT_RESULTS = {
     "model.pdkp.paperless_current_scan": "success",
@@ -27,6 +33,14 @@ INDEX_REQUIRED_DBT_RESULTS = {
 SSL_OPTIONS = {"sslmode", "sslrootcert", "sslcert", "sslkey", "connect_timeout"}
 LOAD_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
 DELIVERY_KEY = re.compile(r"[a-f0-9]{64}")
+
+
+def check_index_scan(database, scope, load_ids):
+    tls = {name: value for name, value in database["query"].items() if name in SSL_OPTIONS}
+    with closing(psycopg2.connect(host=database["host"], port=database["port"], dbname=scope.database,
+                                  user=database["username"], password=database["password"], **tls)) as conn:
+        with conn, conn.cursor(cursor_factory=RealDictCursor) as cursor:
+            current_scan(cursor, scope, load_ids)
 
 
 def build(*, binary: str, project_dir: str, artifacts_dir: str, attempt: int, database: dict, policy: dict,
@@ -66,6 +80,7 @@ def build(*, binary: str, project_dir: str, artifacts_dir: str, attempt: int, da
         ]
         selection = ["--select", "tag:pdkp_index"]
         required = INDEX_REQUIRED_DBT_RESULTS
+        check_index_scan(database, scope, load_ids)
     environment = {"PATH": os.defpath, "LANG": "C.UTF-8", "HOME": str(artifact), "PYTHONNOUSERSITE": "1",
                    "DBT_SEND_ANONYMOUS_USAGE_STATS": "false",
                    "DBT_ENV_SECRET_PDKP_PASSWORD": database["password"] or ""}
@@ -73,10 +88,19 @@ def build(*, binary: str, project_dir: str, artifacts_dir: str, attempt: int, da
         config = {"pdkp": {"target": "domain", "outputs": {"domain": profile}}}
         (Path(directory) / "profiles.yml").write_text(yaml.safe_dump(config))
         with (artifact / "dbt-output.log").open("w") as log:
-            subprocess.run([executable, "build", "--project-dir", project_dir, "--profiles-dir", directory,
-                            "--target-path", target, "--log-path", artifact / "logs", "--vars", json.dumps(variables),
-                            *selection],
-                           env=environment, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=480)
+            try:
+                subprocess.run([executable, "build", "--project-dir", project_dir, "--profiles-dir", directory,
+                                "--target-path", target, "--log-path", artifact / "logs", "--vars", json.dumps(variables),
+                                *selection],
+                               env=environment, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=480)
+            except subprocess.CalledProcessError:
+                result_file = target / "run_results.json"
+                if index_receipts is not None and result_file.is_file():
+                    failed = {row["unique_id"]: row["status"] for row in json.loads(result_file.read_text())["results"]
+                              if row["status"] not in {"success", "pass"}}
+                    if failed == {"test.pdkp.paperless_index_delivery_verified": "fail"}:
+                        check_index_scan(database, scope, load_ids)
+                raise
     results = json.loads((target / "run_results.json").read_text())["results"]
     statuses = {row["unique_id"]: row["status"] for row in results}
     if any(statuses.get(name) != expected for name, expected in required.items()):
@@ -87,6 +111,8 @@ def build(*, binary: str, project_dir: str, artifacts_dir: str, attempt: int, da
 if __name__ == "__main__":
     try:
         result = build(**json.load(sys.stdin))
+    except ScanSuperseded:
+        result = {"scan_superseded": True}
     except Exception as error:
         print(f"Paperless route validation failed ({type(error).__name__})", file=sys.stderr)
         sys.exit(1)

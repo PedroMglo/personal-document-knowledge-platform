@@ -276,8 +276,11 @@ class PaperlessReader:
         return visible
 
 
-def paperless_inventory(scope: SourceScope, reader_factory, source_binding: str):
+def paperless_inventory(scope: SourceScope, reader_factory, source_binding: str, registered_ids=(), *,
+                        webhook_cutoff: datetime | None = None):
     import dlt
+
+    registered = {positive_id(identifier) for identifier in registered_ids}
 
     @dlt.source(name="paperless_inventory")
     def requested_scope():
@@ -291,20 +294,27 @@ def paperless_inventory(scope: SourceScope, reader_factory, source_binding: str)
                     and state.get("policy_hash") != scope.policy_hash)):
                 raise SourceUnavailable("Paperless routing policy changed without a newer revision")
             previous = state.get("observed", {})
+            previously_observed = {int(key) for key in previous}
             with closing(reader_factory()) as reader:
-                observed = reader.observe(scope, {int(key) for key in previous})
+                observed = reader.observe(scope, previously_observed | registered)
             current = {str(key): value for key, value in observed.items()}
             entries = {"domain_id": scope.domain_id, "route_revision": scope.route_revision,
                        "processing_profile": scope.processing_profile}
             changes = [dict(entries, paperless_id=key, **record) for key, record in observed.items()
                        if previous_revision != scope.route_revision or previous.get(str(key)) != record]
-            for key in sorted({int(key) for key in previous.keys() - current.keys()}):
+            # A source may predate the dlt checkpoint or exist only in the
+            # catalogue after an interrupted publication. Recheck both scopes.
+            absent_registered = registered - observed.keys()
+            confirmed = set(state.get("absent_registered", [])) if previous_revision == scope.route_revision else set()
+            for key in sorted((previously_observed - observed.keys()) | (absent_registered - confirmed)):
                 changes.append(dict(entries, paperless_id=key, status="revoked", **dict.fromkeys(NULLABLE_FIELDS)))
             receipt = dict(entries, scan_id=str(uuid4()), observed_at=datetime.now(UTC),
                            policy_sha256=scope.policy_hash, inventory_sha256=inventory_digest(observed),
                            visible_approved=len(current), changes=len(changes))
+            if webhook_cutoff is not None:
+                receipt["webhook_cutoff"] = webhook_cutoff
             state.update(source_binding=source_binding, route_revision=scope.route_revision,
-                         policy_hash=scope.policy_hash, observed=current)
+                         policy_hash=scope.policy_hash, observed=current, absent_registered=sorted(absent_registered))
             return changes, receipt, previous_revision == 0
 
         @dlt.resource(name="paperless_sources", primary_key="paperless_id", write_disposition="merge",

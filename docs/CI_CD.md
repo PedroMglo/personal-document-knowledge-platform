@@ -1,43 +1,45 @@
 # CI/CD e versões
 
 Repositório privado: [PedroMglo/personal-document-knowledge-platform](https://github.com/PedroMglo/personal-document-knowledge-platform).
-Uma alteração entra em `develop`, passa CI e um deploy dev sintético. O arquivo
-da imagem testada é promovido por hash; produção não reconstrói essa imagem.
+O CI de `air-dev` e `main` testa a imagem da API e do MCP e verifica a imagem
+de inferência da mesma revisão. Um só arquivo contém as duas imagens. O
+manifesto regista os IDs imutáveis e os hashes do arquivo e dos ensaios. O
+gestor Airflow valida e promove os DAGs da mesma revisão publicada.
 
 ## Estado real
 
-O [CI 42424218599](https://github.com/PedroMglo/personal-document-knowledge-platform/actions/runs/42424218599)
-passou lint, unitários e documentação em Python 3.11/3.14, build único e smoke dev
-com PostgreSQL, REST e MCP reais. O healthcheck inicial foi corrigido para
-`pg_isready` sem argumentos; a porta do serviço CI fica em loopback.
+O [CI histórico 42424218599](https://github.com/PedroMglo/personal-document-knowledge-platform/actions/runs/42424218599)
+e o [workflow de release 42425049836](https://github.com/PedroMglo/personal-document-knowledge-platform/actions/runs/42425049836)
+registam o percurso da [v0.3.0-rc.1](https://github.com/PedroMglo/personal-document-knowledge-platform/releases/tag/v0.3.0-rc.1).
+O ensaio local da promoção da API e do MCP usou um candidato Airflow
+`pdkp/candidate/v2`, PostgreSQL descartável e dados sintéticos. Num projeto
+Compose descartável, a promoção confirmou o mesmo ID nos dois serviços e validou
+a reposição do estado anterior. Os novos candidatos usam `pdkp/candidate/v3`.
+O ensaio local desse formato criou, verificou e recarregou o arquivo com as duas
+imagens e confirmou os mesmos IDs. A execução no GitHub e a publicação estão
+pendentes.
 
-A tag SSH `v0.3.0-rc.1` foi verificada localmente e no GitHub. O
-[workflow de release 42425049836](https://github.com/PedroMglo/personal-document-knowledge-platform/actions/runs/42425049836)
-publicou a [candidata](https://github.com/PedroMglo/personal-document-knowledge-platform/releases/tag/v0.3.0-rc.1)
-com os mesmos bytes testados. Produção ainda não recebeu essa imagem; a primeira
-promoção estável continua dependente dos gates locais. Alterações posteriores à
-tag seguem outro candidato/commit, sem reescrever a release.
-
-O gate [release-gates.json](../validation/release-gates.json) bloqueia uma release
-estável e a promoção de produção enquanto o ensaio integral longo não passar.
-Uma candidata `-rc.N` pode ser publicada com esse limite explícito. O relatório
-E2E e o incidente009 distinguem operação existente e aceitação ainda pendente.
+O gate [release-gates.json](../validation/release-gates.json) mantém a release
+estável pendente até haver execuções Airflow autorizadas em PROD, paridade e
+restauro independente verificado. O processo permite uma release candidata
+`-rc.N` enquanto decorre essa validação.
 
 ## Fluxo e responsabilidades
 
 ```mermaid
 flowchart LR
-  A[develop / pull request] --> B[Lint + unitários + docs / Python 3.11 e 3.14]
-  B --> C[Build único da imagem]
-  C --> D[Dev sintético: PostgreSQL + REST + MCP]
-  D --> E[Imagem comprimida + manifesto + hashes]
+  A[air-dev / main] --> B[Lint + unitários + docs / Python 3.11 e 3.14]
+  B --> C[Build da API e do MCP]
+  C --> D[Ensaio com PostgreSQL, REST e MCP]
+  D --> M[Build e verificação offline da imagem de inferência]
+  M --> E[Arquivo das duas imagens e manifesto v3]
   E --> F[Tag assinada pelo proprietário]
   F --> G[Promote tested candidate / workflow_dispatch]
   G --> H[GitHub Release com os mesmos bytes]
-  H --> I[Fetch e plano local / backup e migrações conferidos]
-  I --> J[Aprovar hash do plano]
-  J --> K[API + MCP + reconciler]
-  K --> L[Readiness autenticada / rollback por journal]
+  H --> I[Recibo GitOps PROD e janela Airflow autorizada]
+  I --> J[Verificar revisão e imagem local]
+  J --> K[API + MCP]
+  K --> L[Validação autenticada / reposição pelo journal]
 ```
 
 GitHub executa só código e fixtures sintéticos. Não recebe documentos, segredos
@@ -45,13 +47,19 @@ de serviços, modelos locais ou acesso à tailnet/Docker do anfitrião. Não é
 instalado um runner permanente nesta estação. A entrega contínua tem promoção
 local explícita pelo proprietário; um push não troca produção.
 
-O smoke dev prova arranque, autenticação, consulta de catálogo SQL e nove
-ferramentas MCP. Não substitui OCR, IA GPU ou qualidade factual. Esses resultados
-são privados e o gate sanitizado acompanha a candidata por hash.
+O ensaio dev confirma a ausência do SDK PIF, o catálogo Airflow, a leitura de
+uma geração, a exclusão de uma fonte do índice antigo, o isolamento de domínio
+e a revogação em REST e MCP. Usa PostgreSQL e o protocolo MCP reais, com uma API
+Paperless simulada. O ensaio de inferência valida o conteúdo da imagem, o ambiente
+Python e a associação ao ID da aplicação e à revisão. Corre sem rede, GPU, modelos
+ou dados privados. A validação do canal privado com GPU usa o ambiente dedicado
+descrito no [runbook](../airflow/docs/runbook.md#canal-privado-de-inferência).
+A aprovação estável usa as evidências de PROD.
 
 ## Criar uma versão
 
-1. Integra a alteração em `develop` e espera pelo workflow **CI** bem-sucedido.
+1. Aguarda pelo **CI** em `air-dev` para uma candidata DEV, ou em `main` para a
+   revisão a validar em PROD. As releases estáveis usam `main`.
 2. Descarrega o artefacto `candidate-COMMIT` do run correto para `local/releases/`.
    `RUN_ID`, `COMMIT` e `TAG` abaixo são os valores concretos dessa versão:
 
@@ -76,29 +84,31 @@ publicada conserva os bytes necessários à promoção e recuperação.
 
 ## Promover para produção
 
-Na estação autorizada, sem copiar credenciais para o GitHub:
+Na estação autorizada, verificar a assinatura e a origem do artefacto publicado
+antes de carregar as imagens. `RUN_ID` é o CI associado à tag assinada.
 
 ```sh
-.venv/bin/python -m scripts.promote_application fetch --tag TAG
-.venv/bin/python -m scripts.promote_application plan --tag TAG --directory local/releases/TAG
-# Rever o plano concreto emitido e o seu SHA256:
-.venv/bin/python -m scripts.promote_application apply --plan CAMINHO_DO_PLANO --approve-sha256 SHA256_DO_PLANO
+gh release download TAG --repo PedroMglo/personal-document-knowledge-platform \
+  --dir local/releases/TAG
+.venv/bin/python -m scripts.verify_release_origin --run RUN_ID --tag TAG \
+  --candidate local/releases/TAG --output local/releases/TAG/origin.json
+docker load --input local/releases/TAG/knowledge-image.tar.gz
 ```
 
-O plano valida origem/assinatura e gate estável, carrega a imagem na cache,
-confirma UID/ausência de volumes na imagem e compara os ficheiros de migração.
-Uma migração diferente exige um plano próprio; não é aplicada por este comando.
-O backup deve estar PASS, externo verificado e recente. Configuração, imagem
-anterior e fontes de deploy são fixadas pelo plano.
-
-A aplicação adquire o lock Knowledge, pausa só o reconciler, troca API/MCP,
-confere autenticação/domínios/MCP e retoma o reconciler. Paperless, PIF, PostgreSQL,
-modelos e rede seguem os seus procedimentos próprios. Um erro conserva a prova
-privada e tenta repor as imagens anteriores, sem restaurar SQL automaticamente.
+O `docker load` disponibiliza as imagens localmente para as janelas aprovadas.
+Aplicar separadamente as migrações revistas. O [procedimento de corte](../airflow/docs/runbook.md#corte-para-airflow-e-retirada)
+descreve o manifesto da aplicação, a janela Airflow e a reposição da API e do MCP.
+O manifesto aponta para a diretoria absoluta do candidato. A promoção cruza o
+commit e o ID verificados do artefacto com a imagem local e a janela do gestor.
+Depois dos healthchecks, verifica dentro do container da API que a identidade
+da aplicação lê o catálogo ativo e as vistas Airflow de cada domínio. Se a
+verificação falhar, aplica o rollback previsto para aquela janela.
+A instalação no ambiente GPU usa o ID `inference_image_id` do mesmo candidato
+como `KNOWLEDGE_INFERENCE_IMAGE` depois da aprovação do canal privado.
 
 ```sh
-.venv/bin/python -m scripts.promote_application rollback \
-  --plan CAMINHO_DO_MESMO_PLANO --approve-sha256 SHA256_DO_PLANO
+.venv/bin/python -m scripts.promote_airflow_application rollback \
+  CAMINHO_DO_MESMO_MANIFESTO CAMINHO_DO_MESMO_JOURNAL
 ```
 
 O rollback recusa configurações ou containers substituídos por outro operador.

@@ -1,0 +1,18 @@
+ARG PYTHON_IMAGE=python@sha256:fc74d22ffd0d5ac395a4b7bdda75a4539758862c49ebf3005647084631e63789
+FROM ${PYTHON_IMAGE}
+USER root
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/app/src \
+    HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 DO_NOT_TRACK=1
+COPY deploy/requirements.knowledge-airflow.txt /app/deploy/requirements.knowledge-airflow.txt
+RUN python -m venv /opt/knowledge-venv && \
+    /opt/knowledge-venv/bin/pip install --no-cache-dir --require-hashes -r /app/deploy/requirements.knowledge-airflow.txt && \
+    /opt/knowledge-venv/bin/pip check
+COPY src /app/src
+COPY airflow/scripts/pdkp_paperless /app/src/pdkp_paperless
+COPY web /app/web
+ENV PATH=/opt/knowledge-venv/bin:$PATH KNOWLEDGE_INDEX_ORCHESTRATOR=airflow
+USER 1000:1000
+HEALTHCHECK NONE
+ENTRYPOINT ["python", "-m", "knowledge.serving"]
+CMD ["serve", "--port", "18081"]

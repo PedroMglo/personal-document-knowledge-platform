@@ -2,9 +2,9 @@ contract_version: 1
 runtime:
   id: pdkp-py312-v1
   type: docker
-  image: sha256:c0b55faf91581b770a4e7ece6a44ec9c879751b8009ae27bb2b5475a25b8f9d2
+  image: sha256:88ec77005fb5562787842d846d5651ddecdb8c6b39359f44c7199cd5277ce605
   dependencies_file: airflow/requirements.lock
 request:
   project_id: pdkp
   required_by: [pdkp.documents.drive_archive, pdkp.home.reconcile_paperless, pdkp.personal.reconcile_paperless, pdkp.home.index_paperless, pdkp.personal.index_paperless]
-  justification: Executar a ingestão Drive e Paperless, a validação JSON e a leitura limitada de PDF no runtime dlt Python 3.12. A imagem candidata usa o runtime base do gestor com simplejson, o adaptador PostgreSQL, pypdf e jsonschema fixados no lock. A promoção requer autorização do gestor no ambiente respetivo.
+  justification: Executar a ingestão Drive e Paperless, a validação JSON e a leitura limitada de PDF no runtime dlt Python 3.12. A imagem candidata deriva da base endurecida do gestor, com simplejson, o adaptador PostgreSQL, pypdf e jsonschema fixados no lock. A promoção requer autorização do gestor no ambiente respetivo.
