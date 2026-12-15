@@ -13,7 +13,7 @@ import tarfile
 from pathlib import Path
 
 DIRECTORIES = [".github", ".githooks", "src", "db", "web", "contracts", "deploy", "config", "docs", "scripts", "tests", "validation", "airflow"]
-ROOT_FILES = ["README.md", "E2E_VALIDATION_REPORT.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "pyproject.toml", "uv.lock", "Makefile", ".dockerignore", ".gitignore"]
+ROOT_FILES = ["README.md", "E2E_VALIDATION_REPORT.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "pyproject.toml", "uv.lock", "Makefile", ".dockerignore", ".gitignore", ".gitleaksignore"]
 SKIP = {"__pycache__", ".pytest_cache", ".ruff_cache", "build", "dist", "node_modules"}
 SUFFIXES = {".py", ".sql", ".yaml", ".yml", ".json", ".md", ".toml", ".js", ".css", ".html", ".txt", ".whl", ".svg", ".png", ".dot", ".mmd", ".service", ".timer"}
 REQUIRED_BUILD_FILES = {
